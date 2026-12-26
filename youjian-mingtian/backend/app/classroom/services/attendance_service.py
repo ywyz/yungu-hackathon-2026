@@ -9,8 +9,30 @@ from app.classroom import repositories as repo
 from app.classroom.models import AttendanceRecord, DayConfirmation
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.rules.stats_rules import classify_child_day, has_sick
-from app.classroom.services import leave_service
+from app.classroom.services import leave_service, sickness_service
 from app.classroom.services.errors import BizError
+
+
+def _enrolled_children(db: Session, d: date) -> list:
+    """当日有效班籍：在园且已入园（新增幼儿不追溯已确认日）。"""
+    return [c for c in repo.basic.list_children(db)
+            if not c.enroll_date or c.enroll_date <= d]
+
+
+def _plan_statuses(segments, d: date) -> tuple[str, str]:
+    """按覆盖该日的请假段推定上午/下午状态（同一天至多一类假别）。"""
+    am = pm = "present"
+    for s in segments:
+        if s.child_id is None:
+            continue
+        if s.start_date <= d <= s.end_date:
+            if s.scope == "full":
+                am = pm = s.leave_type
+            elif s.scope == "am":
+                am = s.leave_type
+            else:
+                pm = s.leave_type
+    return am, pm
 
 
 def day_view(db: Session, d: date) -> dict:
@@ -21,7 +43,7 @@ def day_view(db: Session, d: date) -> dict:
     confirmation = repo.basic.get_day_confirmation(db, d)
     confirmed = confirmation is not None
     recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
-    children = repo.basic.list_children(db)
+    children = _enrolled_children(db, d)
 
     counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
     rows = []
@@ -68,6 +90,8 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
         raise BizError("幼儿不存在")
     if child.status != "active":
         raise BizError("该幼儿当前不在园")
+    if child.enroll_date and child.enroll_date > d:
+        raise BizError(f"{cal.fmt_date(d)} 该幼儿尚未入园（入园日期 {cal.fmt_date(child.enroll_date)}）")
     scope = payload.get("scope", "full")
     if scope not in ("full", "am", "pm"):
         raise BizError("考勤时段不合法")
@@ -88,13 +112,26 @@ def confirm_rest(db: Session, d: date, operator: str) -> dict:
     if repo.basic.get_day_confirmation(db, d) is not None:
         # 重复点击不产生重复记录
         return {"day": day_view(db, d), "already_confirmed": True}
-    children = repo.basic.list_children(db)
+    children = _enrolled_children(db, d)
     recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
+    segments = repo.leaves.active_segments(db)
+    planned: dict[int, tuple[str, str]] = {}
     for c in children:
-        if c.id not in recs:
-            db.add(AttendanceRecord(child_id=c.id, date=d, am_status="present", pm_status="present"))
+        if c.id in recs:
+            continue
+        am, pm = _plan_statuses([s for s in segments if s.child_id == c.id], d)
+        planned[c.id] = (am, pm)
+        db.add(AttendanceRecord(child_id=c.id, date=d, am_status=am, pm_status=pm))
     db.add(DayConfirmation(date=d, confirmed_at=datetime.now(), confirmed_by=operator))
     db.flush()
+    # 确认到实际病缺（含按计划落地的整天/半天病假）后生成逐日跟进
+    for c_id, (am, pm) in planned.items():
+        if "sick" in (am, pm):
+            covering = next((s for s in segments
+                             if s.child_id == c_id and s.start_date <= d <= s.end_date), None)
+            sickness_service.ensure_followups(
+                db, c_id, [d], covering.code if covering else "",
+                covering.reason if covering else "")
     return {"day": day_view(db, d), "already_confirmed": False}
 
 
@@ -115,6 +152,8 @@ def month_view(db: Session, month: str) -> dict:
         confirmed = d in confirmed_dates
         counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
         for c in children:
+            if c.enroll_date and c.enroll_date > d:
+                continue  # 当日尚未入园
             r = rec_map.get((c.id, d))
             am, pm = (r.am_status, r.pm_status) if r else (None, None)
             category = classify_child_day(am, pm, confirmed)

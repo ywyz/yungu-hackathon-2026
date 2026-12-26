@@ -12,7 +12,7 @@
           {{ day?.confirmed ? `已确认（${day.confirmed_by}）` : "当日考勤未确认" }}
         </el-tag>
         <el-button v-if="canConfirm" type="primary" @click="confirmRest">
-          确认其余 {{ day?.counts.pending }} 人出勤
+          {{ (day?.counts.pending ?? 0) > 0 ? `确认其余 ${day?.counts.pending} 人出勤` : "确认今日考勤" }}
         </el-button>
         <span class="muted" v-if="!day?.is_workday">所选日期不是工作日</span>
       </div>
@@ -184,8 +184,9 @@ const exceptionForm = ref({
   receiver: "",
 });
 
+// 当日确认状态决定可否确认：即使剩余 0 人，未确认的工作日也能「确认今日考勤」
 const canConfirm = computed(
-  () => (day.value?.counts.pending ?? 0) > 0 && !day.value?.confirmed && day.value?.is_workday,
+  () => !day.value?.confirmed && !!day.value?.is_workday,
 );
 
 function statusText(status: string | null, confirmed?: boolean): string {

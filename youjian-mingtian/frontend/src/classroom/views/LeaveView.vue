@@ -30,10 +30,11 @@
           </template>
         </el-table-column>
         <el-table-column prop="content_version" label="版本" width="55" />
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="290" fixed="right">
           <template #default="{ row }">
             <el-button size="small" type="primary" plain @click="openNote(row)">请假条</el-button>
             <el-button size="small" plain @click="openExtend(row)">续假</el-button>
+            <el-button size="small" type="warning" plain :disabled="!row.active" @click="openCorrect(row)">更正</el-button>
             <el-button size="small" :disabled="!row.active" @click="viewDetail(row)">明细</el-button>
           </template>
         </el-table-column>
@@ -75,6 +76,47 @@
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" @click="submitCreate">保存请假段</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="correctVisible" title="请假更正（保留旧版本与审计）" width="460px">
+      <p>
+        幼儿：{{ correctTarget?.child_code }} {{ correctTarget?.child_name }} ·
+        段 {{ correctTarget?.code }}（{{ correctTarget?.start_date }} ~ {{ correctTarget?.end_date }}）
+      </p>
+      <el-form label-width="110px">
+        <el-form-item label="更正操作">
+          <el-select v-model="correctForm.action" style="width: 200px;">
+            <el-option value="change_type" label="改假别" />
+            <el-option value="early_return" label="提前返园" />
+            <el-option value="restore_days" label="恢复出勤（指定日）" />
+            <el-option value="revoke" label="撤销请假" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="correctForm.action === 'change_type'" label="新假别">
+          <el-select v-model="correctForm.leave_type" style="width: 200px;">
+            <el-option value="sick" label="病假" />
+            <el-option value="personal" label="事假" />
+            <el-option value="other" label="其他" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="correctForm.action === 'early_return'" label="返园日期">
+          <el-date-picker v-model="correctForm.date" value-format="YYYY-MM-DD" style="width: 180px;" />
+        </el-form-item>
+        <el-form-item v-if="correctForm.action === 'restore_days'" label="恢复日期">
+          <el-date-picker v-model="correctForm.dates" type="dates" value-format="YYYY-MM-DD"
+            style="width: 220px;" placeholder="选择该段内要恢复的日期" />
+        </el-form-item>
+        <el-form-item label="更正原因">
+          <el-input v-model="correctForm.reason" type="textarea" :rows="2"
+            placeholder="保存操作者、原因与更正前后值" />
+        </el-form-item>
+      </el-form>
+      <el-alert type="info" :closable="false" style="margin-top: 4px;"
+        title="更正会重建受影响的段并记录前后值；打印过的假条会提示重新打印，旧版本保留可回看。" />
+      <template #footer>
+        <el-button @click="correctVisible = false">取消</el-button>
+        <el-button type="warning" @click="submitCorrect">确认更正</el-button>
       </template>
     </el-dialog>
 
@@ -146,9 +188,11 @@ const createVisible = ref(false);
 const extendVisible = ref(false);
 const noteVisible = ref(false);
 const printConfirmVisible = ref(false);
+const correctVisible = ref(false);
 const extendTarget = ref<SegmentView | null>(null);
 const noteTarget = ref<SegmentView | null>(null);
 const noteData = ref<NotePayload | null>(null);
+const correctTarget = ref<SegmentView | null>(null);
 
 const createForm = ref({
   child_id: null as number | null, start: "", end: "", scope: "full" as "full" | "am" | "pm",
@@ -156,6 +200,13 @@ const createForm = ref({
 });
 const extendForm = ref({ end_date: "" });
 const printForm = ref({ pages: 1, result: "success" as "success" | "failed" });
+const correctForm = ref({
+  action: "change_type" as "change_type" | "early_return" | "restore_days" | "revoke",
+  leave_type: "personal" as "sick" | "personal" | "other",
+  date: "",
+  dates: [] as string[],
+  reason: "",
+});
 
 function printText(status: string): string {
   return { unprinted: "未打印", printed: "已打印", reprint_needed: "需重打" }[status] ?? status;
@@ -198,6 +249,53 @@ function openExtend(row: SegmentView): void {
   extendTarget.value = row;
   extendForm.value = { end_date: row.end_date };
   extendVisible.value = true;
+}
+
+function openCorrect(row: SegmentView): void {
+  correctTarget.value = row;
+  correctForm.value = {
+    action: "change_type", leave_type: row.leave_type === "sick" ? "personal" : "sick",
+    date: "", dates: [], reason: "",
+  };
+  correctVisible.value = true;
+}
+
+async function submitCorrect(): Promise<void> {
+  if (!correctTarget.value) return;
+  const form = correctForm.value;
+  if (!form.reason.trim()) {
+    ElMessage.warning("请填写更正原因（会与操作者、前后值一起留痕）");
+    return;
+  }
+  if (form.action === "early_return" && !form.date) {
+    ElMessage.warning("请选择返园日期");
+    return;
+  }
+  if (form.action === "restore_days" && !form.dates.length) {
+    ElMessage.warning("请选择要恢复出勤的日期");
+    return;
+  }
+  try {
+    const payload: Record<string, unknown> = { action: form.action, reason: form.reason };
+    if (form.action === "change_type") payload.leave_type = form.leave_type;
+    if (form.action === "early_return") payload.date = form.date;
+    if (form.action === "restore_days") payload.dates = form.dates;
+    const res = await post(`/leaves/${correctTarget.value.id}/correct`, payload) as {
+      changed?: boolean; start_date?: string; end_date?: string; active?: boolean; new_segments?: string[];
+    };
+    if (!res.changed) {
+      ElMessage.info("内容未变化，未产生新版本");
+    } else if (form.action === "revoke") {
+      ElMessage.success("已撤销请假段，出勤已恢复");
+    } else {
+      const extra = res.new_segments?.length ? `，拆分出新段 ${res.new_segments.join("、")}` : "";
+      ElMessage.success(`更正完成：区间调整为 ${res.start_date ?? ""} ~ ${res.end_date ?? ""}${extra}`);
+    }
+    correctVisible.value = false;
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
 }
 
 async function submitExtend(): Promise<void> {

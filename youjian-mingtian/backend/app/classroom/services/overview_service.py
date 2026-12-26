@@ -58,5 +58,6 @@ def overview(db: Session, d: date) -> dict:
                 {"label": "本月退费调整待复核笔数", "value": len(adjustments)},
             ],
         },
-        "confirm_rest_available": day["counts"]["pending"] > 0 and day["is_workday"] and not day["confirmed"],
+        # 只要当日是未确认的工作日即可确认，即使剩余 0 人（当日确认状态决定，不按剩余人数）
+        "confirm_rest_available": day["is_workday"] and not day["confirmed"],
     }

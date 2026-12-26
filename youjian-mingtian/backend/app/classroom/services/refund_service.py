@@ -30,8 +30,9 @@ def compute(db: Session, month: str) -> dict[str, Any]:
         raise BizError(f"缺少 {month} 的月度配置，请先在班级设置中添加")
 
     classroom = repo.basic.get_classroom(db)
-    children = repo.basic.list_children(db)
-    child_by_id = {c.id: c for c in children}
+    # 全量名册：历史假段按发生日解析归属，离园/转班幼儿的历史记录不丢失
+    children_all = repo.basic.list_children(db, active_only=False)
+    child_by_id = {c.id: c for c in children_all}
     workdays = repo.basic.month_workdays(db, y, m)
     # 段工作日需用全局工作日计算，避免跨月段丢失真实首日
     global_workdays = repo.basic.all_workdays(db)
@@ -41,6 +42,11 @@ def compute(db: Session, month: str) -> dict[str, Any]:
     assessments = {a.child_id: a for a in repo.finance.assessments_for(db, month)}
     adjustments = repo.finance.adjustments_for(db, month)
     segments = repo.leaves.active_segments(db)
+
+    # 本表参与行：在园幼儿，或当月有考勤/核定记录的离园幼儿（完整保留历史）
+    month_data_child_ids = {r.child_id for r in records} | set(assessments)
+    children = [c for c in children_all
+                if c.status == "active" or c.id in month_data_child_ids]
 
     # 考勤未确认 → 白天考勤相关费用（伙食费/保教费）等待确认
     unconfirmed_workdays = [d for d in workdays if d not in confirmed_dates]
@@ -135,7 +141,7 @@ def compute(db: Session, month: str) -> dict[str, Any]:
     afterschool_total = sum(r["amount_cents"] or 0 for r in afterschool_rows if r["amount_cents"] is not None)
 
     child_summary: dict[int, dict[str, int | None]] = {}
-    for c in children:
+    for c in children_all:
         child_summary[c.id] = {
             "meal": 0, "care": 0, "afterschool": None,
         }

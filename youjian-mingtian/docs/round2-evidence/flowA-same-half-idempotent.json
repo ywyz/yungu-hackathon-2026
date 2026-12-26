@@ -1,0 +1,18 @@
+﻿{
+    "report07_total":  16,
+    "k02_active_segments":  [
+                                "LS-0004"
+                            ],
+    "second_submit_segment":  "LS-0004",
+    "resubmit_segment":  "LS-0004",
+    "notes_count":  5,
+    "report08_cents":  16000,
+    "counts":  {
+                   "expected":  4,
+                   "full_present":  2,
+                   "partial":  1,
+                   "full_absent":  1,
+                   "pending":  0,
+                   "sick":  2
+               }
+}

@@ -1,0 +1,15 @@
+﻿{
+    "sickness_before_confirm":  0,
+    "jia_after_confirm":  {
+                              "am":  "sick",
+                              "pm":  "sick",
+                              "category":  "full_absent"
+                          },
+    "jia_before_confirm":  {
+                               "am":  null,
+                               "pm":  null,
+                               "category":  "pending"
+                           },
+    "sickness_after_confirm":  1,
+    "plan_segment":  "LS-0006"
+}

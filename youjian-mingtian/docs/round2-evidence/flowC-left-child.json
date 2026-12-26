@@ -1,0 +1,22 @@
+﻿{
+    "meal_children":  [
+                          "K03",
+                          "K03",
+                          "K04"
+                      ],
+    "meal_total_after_extend":  17000,
+    "http_codes":  {
+                       "refunds":  200,
+                       "refunds10":  200,
+                       "report06":  200,
+                       "report08":  200,
+                       "report07":  200,
+                       "report10":  200,
+                       "report09":  200
+                   },
+    "extend_ding":  {
+                        "ok":  true,
+                        "segment_code":  "LS-0003",
+                        "end_date":  "2026-09-25"
+                    }
+}

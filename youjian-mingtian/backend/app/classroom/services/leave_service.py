@@ -13,6 +13,9 @@ from app.classroom.rules.note_rules import build_note_payload, paginate_notes
 from app.classroom.services import refund_service, sickness_service
 from app.classroom.services.errors import BizError
 
+TYPE_LABELS = {"sick": "病假", "personal": "事假", "other": "其他"}
+SCOPE_LABELS = {"full": "全天", "am": "上午", "pm": "下午"}
+
 
 def _audit(db: Session, entity: str, entity_id: str, action: str, before, after, operator: str) -> None:
     db.add(AuditLog(
@@ -21,6 +24,46 @@ def _audit(db: Session, entity: str, entity_id: str, action: str, before, after,
         after_json=json.dumps(after, ensure_ascii=False, default=str),
         operator=operator,
     ))
+
+
+def _focus_date(db: Session) -> date:
+    from app.classroom.services import demo_service
+    return demo_service.focus_date(db)
+
+
+def _months_of(days: list[date]) -> set[str]:
+    return {cal.fmt_date(d)[:7] for d in days}
+
+
+def _snapshot_amounts(db: Session, months: set[str]) -> dict[str, dict]:
+    """逐月保存更正前的退费快照（跨月各自独立，不再复用首月金额）。"""
+    return {m: refund_service.child_amounts(db, m) for m in sorted(months)}
+
+
+def _log_month_diffs(db: Session, before_by_month: dict, reason: str, detail: str) -> None:
+    for m, before in before_by_month.items():
+        after = refund_service.child_amounts(db, m)
+        refund_service.log_refund_diffs(db, m, before, after, reason, detail)
+
+
+def _sync_attendance(db: Session, child_id: int, days: list[date], scope: str, leave_type: str,
+                     operator: str, action: str) -> None:
+    """把段内已到处理日的日期同步为对应缺勤；未来计划只预填，不提前点名。"""
+    focus = _focus_date(db)
+    for d in days:
+        if d > focus:
+            continue
+        rec = repo.basic.record_for(db, child_id, d)
+        am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
+        if scope == "full":
+            am, pm = leave_type, leave_type
+        elif scope == "am":
+            am = leave_type
+            pm = pm if pm is not None else "present"
+        else:
+            pm = leave_type
+            am = am if am is not None else "present"
+        _set_attendance(db, child_id, d, am, pm, operator, action)
 
 
 def _set_attendance(db: Session, child_id: int, d: date, am: str, pm: str,
@@ -53,6 +96,27 @@ def upsert_leave(db: Session, child, start: date, end: date, scope: str, leave_t
     return _upsert_half(db, child, start, scope, leave_type, reason, receiver, operator, workdays)
 
 
+def _detect_conflicts(db: Session, child_id: int, seg_days: list[date], leave_type: str,
+                      workdays: list[date]) -> None:
+    """同一幼儿同一核定日只允许一个假类：异类重叠直接阻止并给出具体日期。"""
+    conflicts = []
+    for s in repo.leaves.active_segments(db, child_id):
+        if s.leave_type == leave_type:
+            continue  # 同类整段/半天走合并或并入
+        s_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
+        overlap = sorted(set(s_days) & set(seg_days))
+        if overlap:
+            scope = SCOPE_LABELS.get(s.scope, s.scope)
+            dates = "、".join(cal.fmt_date(d) for d in overlap)
+            conflicts.append(
+                f"{cal.fmt_date(s.start_date)}~{cal.fmt_date(s.end_date)} 的{scope}"
+                f"{TYPE_LABELS.get(s.leave_type, s.leave_type)}段 {s.code} 与本次"
+                f"{TYPE_LABELS.get(leave_type, leave_type)}重叠：{dates}"
+            )
+    if conflicts:
+        raise BizError("请假日期与已有假段冲突，同一天只能登记一种假别，请先通过更正入口处理：" + "；".join(conflicts))
+
+
 def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
                  reason: str, receiver: str, operator: str, workdays: list[date]) -> LeaveSegment:
     if start > end:
@@ -60,6 +124,7 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
     seg_days = cal.working_days_in_range(workdays, start, end)
     if not seg_days:
         raise BizError("该日期范围内没有工作日，无法建立请假段")
+    _detect_conflicts(db, child.id, seg_days, leave_type, workdays)
 
     candidates = [
         s for s in repo.leaves.active_segments(db, child.id)
@@ -70,7 +135,13 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         if cal.spans_connected(cal.working_days_in_range(workdays, s.start_date, s.end_date), seg_days, workdays)
     ]
 
-    before_amounts = refund_service.child_amounts(db, cal.fmt_date(seg_days[0])[:7])
+    involved_days = list(seg_days)
+    for s in merge:
+        involved_days += cal.working_days_in_range(workdays, s.start_date, s.end_date)
+    for s in repo.leaves.active_segments(db, child.id):
+        if s.scope != "full" and s.start_date in set(seg_days) and s.leave_type == leave_type:
+            involved_days.append(s.start_date)
+    before_amounts = _snapshot_amounts(db, _months_of(involved_days))
 
     if merge:
         target = merge[0]
@@ -78,6 +149,10 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         for s in merge:
             all_days |= set(cal.working_days_in_range(workdays, s.start_date, s.end_date))
         all_days = sorted(all_days)
+        audit_before = {
+            "start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date),
+            "type": target.leave_type, "scope": target.scope,
+        }
         content_changed = (
             all_days[0] != target.start_date or all_days[-1] != target.end_date
             or (reason and reason != target.reason)
@@ -89,12 +164,6 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
             content_changed = True
             if s.print_status == "printed":
                 target.print_status = "reprint_needed"
-        # 范围内的半天段并入整天段
-        for s in repo.leaves.active_segments(db, child.id):
-            if s.scope != "full" and target.start_date <= s.start_date <= target.end_date and s.leave_type == leave_type:
-                s.active = False
-                s.merged_into = target.code
-                content_changed = True
         if reason and reason != target.reason:
             target.reason = reason
         if receiver and receiver != target.receiver_teacher:
@@ -104,9 +173,9 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
             if target.print_status == "printed":
                 target.print_status = "reprint_needed"
             target.updated_at = datetime.now()
-            _audit(db, "leave", target.code, "续假/合并",
-                   {"start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date)},
-                   {"start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date)}, operator)
+            _audit(db, "leave", target.code, "续假/合并", audit_before,
+                   {"start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date),
+                    "type": target.leave_type, "scope": target.scope}, operator)
     else:
         target = LeaveSegment(
             code=_next_code(db), child_id=child.id, leave_type=leave_type,
@@ -116,21 +185,29 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         db.add(target)
         db.flush()
 
-    # 考勤同步：整段工作日全部视为该类型缺勤
-    for d in cal.working_days_in_range(workdays, target.start_date, target.end_date):
-        _set_attendance(db, child.id, d, leave_type, leave_type, operator, "请假登记/续假同步")
+    # 范围内的同类半天段并入整天段（新建与合并两种情况都要处理）
+    for s in repo.leaves.active_segments(db, child.id):
+        if s.id != target.id and s.scope != "full" and target.start_date <= s.start_date <= target.end_date \
+                and s.leave_type == leave_type:
+            s.active = False
+            s.merged_into = target.code
+            if s.print_status == "printed":
+                target.print_status = "reprint_needed"
+            target.content_version += 1
+            target.updated_at = datetime.now()
+
+    # 考勤同步：已到处理日的日期按段同步缺勤；未来计划不提前点名
+    _sync_attendance(db, child.id, cal.working_days_in_range(workdays, target.start_date, target.end_date),
+                     "full", leave_type, operator, "请假登记/续假同步")
 
     if leave_type == "sick":
-        sickness_service.ensure_followups(db, child.id, list(all_days if merge else seg_days),
-                                           target.code, reason)
+        focus = _focus_date(db)
+        sick_days = [d for d in (all_days if merge else seg_days) if d <= focus]
+        if sick_days:
+            sickness_service.ensure_followups(db, child.id, sick_days, target.code, reason)
 
-    # 退费更正流水
-    affected_months = {cal.fmt_date(d)[:7] for d in (all_days if merge else seg_days)}
-    for month in sorted(affected_months):
-        after_amounts = refund_service.child_amounts(db, month)
-        refund_service.log_refund_diffs(db, month, before_amounts, after_amounts,
-                                        "请假登记/续假调整", f"请假段 {target.code}")
-
+    # 退费更正流水：按各自月份比较，重复提交零新增
+    _log_month_diffs(db, before_amounts, "请假登记/续假调整", f"请假段 {target.code}")
     return target
 
 
@@ -138,49 +215,62 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
                  reason: str, receiver: str, operator: str, workdays: list[date]) -> LeaveSegment:
     if d not in workdays:
         raise BizError(f"{cal.fmt_date(d)} 不是工作日")
-    before_amounts = refund_service.child_amounts(db, cal.fmt_date(d)[:7])
+    actives = repo.leaves.active_segments(db, child.id)
 
-    # 同一天另外半天同类型 → 升级为全天段并与相邻全天段合并
-    others = [s for s in repo.leaves.active_segments(db, child.id)
-              if s.scope != "full" and s.start_date == d and s.leave_type == leave_type]
-    if others:
-        other = others[0]
-        other.active = False
-        other.merged_into = ""
-        return _upsert_full(db, child, d, d, leave_type, reason or other.reason,
-                            receiver or other.receiver_teacher, operator, workdays)
+    # 该日已有整天段：同类幂等返回，异类需走更正
+    covering = [s for s in actives if s.scope == "full" and s.start_date <= d <= s.end_date]
+    for s in covering:
+        if s.leave_type == leave_type:
+            return s
+        raise BizError(
+            f"{cal.fmt_date(d)} 已有全天{TYPE_LABELS.get(s.leave_type, s.leave_type)}假段 {s.code}，"
+            f"改假别请通过更正入口处理"
+        )
 
-    existing = [s for s in repo.leaves.active_segments(db, child.id)
-                if s.scope == scope and s.start_date == d and s.end_date == d]
-    if existing:
-        target = existing[0]
+    halves = [s for s in actives if s.scope != "full" and s.start_date <= d <= s.end_date]
+    same = [s for s in halves if s.scope == scope]
+    if same:
+        target = same[0]
+        if target.leave_type != leave_type:
+            raise BizError(
+                f"{cal.fmt_date(d)} 已登记{SCOPE_LABELS[scope]}{TYPE_LABELS.get(target.leave_type, target.leave_type)}"
+                f"假段 {target.code}，改假别请通过更正入口处理"
+            )
         if reason and reason != target.reason:
+            before_amounts = _snapshot_amounts(db, _months_of([d]))
             target.reason = reason
             target.content_version += 1
             if target.print_status == "printed":
                 target.print_status = "reprint_needed"
-    else:
-        target = LeaveSegment(
-            code=_next_code(db), child_id=child.id, leave_type=leave_type,
-            reason=reason, start_date=d, end_date=d, scope=scope, receiver_teacher=receiver,
-        )
-        db.add(target)
-        db.flush()
+            target.updated_at = datetime.now()
+            _audit(db, "leave", target.code, "补充原因",
+                   {"reason": reason}, {"reason": reason, "operator": operator}, operator)
+            _log_month_diffs(db, before_amounts, "请假登记调整", f"请假段 {target.code}")
+        return target
 
-    rec = repo.basic.record_for(db, child.id, d)
-    am, pm = ("present", "present") if rec is None else (rec.am_status, rec.pm_status)
-    if scope == "am":
-        am = leave_type
-    else:
-        pm = leave_type
-    _set_attendance(db, child.id, d, am, pm, operator, "半天请假登记")
+    # 另一半天同类：不能拼成全天，需教师核实整日事实
+    other = [s for s in halves if s.scope != scope]
+    for s in other:
+        if s.leave_type == leave_type:
+            raise BizError(
+                f"{cal.fmt_date(d)} 已登记{SCOPE_LABELS[s.scope]}{TYPE_LABELS[leave_type]}，"
+                f"不能把两个半天累加为全天；确需全天更正，请教师核实整日事实后登记全天请假"
+            )
 
-    if leave_type == "sick":
+    before_amounts = _snapshot_amounts(db, _months_of([d]))
+    target = LeaveSegment(
+        code=_next_code(db), child_id=child.id, leave_type=leave_type,
+        reason=reason, start_date=d, end_date=d, scope=scope, receiver_teacher=receiver,
+    )
+    db.add(target)
+    db.flush()
+
+    _sync_attendance(db, child.id, [d], scope, leave_type, operator, "半天请假登记")
+
+    if leave_type == "sick" and d <= _focus_date(db):
         sickness_service.ensure_followups(db, child.id, [d], target.code, reason)
 
-    after_amounts = refund_service.child_amounts(db, cal.fmt_date(d)[:7])
-    refund_service.log_refund_diffs(db, cal.fmt_date(d)[:7], before_amounts, after_amounts,
-                                    "半天请假登记", f"请假段 {target.code}")
+    _log_month_diffs(db, before_amounts, "半天请假登记", f"请假段 {target.code}")
     return target
 
 
@@ -210,10 +300,156 @@ def extend_segment(db: Session, segment_id: int, new_end: str, operator: str) ->
         raise BizError("半天请假暂不支持续假，请登记新的请假")
     new_end_d = cal.safe_parse_date(new_end, "续假结束日期")
     if new_end_d < seg.end_date:
-        raise BizError("续假结束日期不能早于当前结束日期（提前返园请通过考勤更正处理）")
+        raise BizError("续假结束日期不能早于当前结束日期（提前返园请通过更正入口处理）")
     child = repo.basic.get_child(db, seg.child_id)
     return upsert_leave(db, child, seg.start_date, new_end_d, "full", seg.leave_type,
                         seg.reason, seg.receiver_teacher, operator)
+
+
+# ── 更正入口：改假别 / 提前返园 / 恢复出勤 / 撤销 ──
+
+def correct_segment(db: Session, segment_id: int, payload: dict, operator: str) -> dict:
+    seg = repo.leaves.get_segment(db, segment_id)
+    if seg is None or not seg.active:
+        raise BizError("请假段不存在或已撤销")
+    action = payload.get("action")
+    reason = (payload.get("reason") or "").strip()
+    if not reason:
+        raise BizError("更正必须填写原因（保存操作者、原因与前后值）")
+    if action == "change_type":
+        return _correct_change_type(db, seg, payload, reason, operator)
+    if action == "early_return":
+        return _correct_restore(db, seg, payload.get("date"), None, reason, operator, "更正:提前返园")
+    if action == "revoke":
+        return _correct_restore(db, seg, None, "all", reason, operator, "更正:撤销请假")
+    if action == "restore_days":
+        return _correct_restore(db, seg, None, payload.get("dates") or [], reason, operator, "更正:恢复出勤")
+    raise BizError("更正操作不合法（支持改假别、提前返园、恢复出勤、撤销）")
+
+
+def _correct_change_type(db: Session, seg: LeaveSegment, payload: dict, reason: str, operator: str) -> dict:
+    new_type = payload.get("leave_type")
+    if new_type not in TYPE_LABELS:
+        raise BizError("假别不合法")
+    if new_type == seg.leave_type:
+        return {"ok": True, "changed": False, "code": seg.code,
+                "content_version": seg.content_version}
+    workdays = repo.basic.all_workdays(db)
+    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+    before_amounts = _snapshot_amounts(db, _months_of(seg_days))
+    audit_before = {"type": seg.leave_type, "start": cal.fmt_date(seg.start_date),
+                    "end": cal.fmt_date(seg.end_date), "scope": seg.scope}
+    old_type = seg.leave_type
+    seg.leave_type = new_type
+    seg.content_version += 1
+    if seg.print_status == "printed":
+        seg.print_status = "reprint_needed"
+    seg.updated_at = datetime.now()
+
+    _sync_attendance(db, seg.child_id, seg_days, seg.scope, new_type, operator, "更正:改假别")
+    if old_type == "sick" and new_type != "sick":
+        # 撤下病缺待办；已发生的联系历史保留
+        for d in seg_days:
+            fu = repo.sickness.followup_on(db, seg.child_id, d)
+            if fu is not None and fu.status == "tracking":
+                fu.status = "corrected"
+    if new_type == "sick":
+        focus = _focus_date(db)
+        sick_days = [d for d in seg_days if d <= focus]
+        if sick_days:
+            sickness_service.ensure_followups(db, seg.child_id, sick_days, seg.code, seg.reason)
+    db.flush()
+    _audit(db, "leave", seg.code, "更正:改假别", audit_before,
+           {"type": new_type, "start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
+            "scope": seg.scope, "reason": reason, "operator": operator}, operator)
+    _log_month_diffs(db, before_amounts, "更正:改假别", f"请假段 {seg.code}")
+    return {"ok": True, "changed": True, "code": seg.code, "content_version": seg.content_version}
+
+
+def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None, mode,
+                      reason: str, operator: str, action_label: str) -> dict:
+    """按实际在园时段重建请假段：恢复出勤日期，剩余连续日保留，必要时拆段。"""
+    workdays = repo.basic.all_workdays(db)
+    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+    if mode == "all":
+        restore = list(seg_days)
+    elif mode is None:  # early_return：返园当日及之后恢复出勤
+        rd = cal.safe_parse_date(early_return_on, "返园日期")
+        restore = [d for d in seg_days if d >= rd]
+    else:  # restore_days：指定日期列表
+        wanted = set()
+        for ds in mode:
+            d = cal.safe_parse_date(ds, "恢复出勤日期")
+            if d not in set(seg_days):
+                raise BizError(f"{cal.fmt_date(d)} 不在请假段 {seg.code} 的工作日范围内")
+            wanted.add(d)
+        restore = sorted(wanted)
+    if not restore:
+        raise BizError("没有需要恢复出勤的日期")
+    restore_set = set(restore)
+
+    child = repo.basic.get_child(db, seg.child_id)
+    before_amounts = _snapshot_amounts(db, _months_of(seg_days))
+    audit_before = {"start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
+                    "scope": seg.scope, "active": seg.active}
+    focus = _focus_date(db)
+
+    # 恢复考勤：该段占用的时段恢复出勤，另一半天不动
+    for d in restore:
+        if d > focus:
+            continue
+        rec = repo.basic.record_for(db, child.id, d)
+        am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
+        if seg.scope == "full":
+            am, pm = "present", "present"
+        elif seg.scope == "am":
+            am = "present"
+            pm = pm if pm is not None else "present"
+        else:
+            pm = "present"
+            am = am if am is not None else "present"
+        _set_attendance(db, child.id, d, am, pm, operator, action_label)
+    if seg.leave_type == "sick":
+        for d in restore:
+            fu = repo.sickness.followup_on(db, child.id, d)
+            if fu is not None and fu.status == "tracking":
+                fu.status = "corrected"
+
+    # 重建段：剩余连续工作日保留；中断则拆为两段
+    remaining = [d for d in seg_days if d not in restore_set]
+    new_codes: list[str] = []
+    if not remaining:
+        seg.active = False
+        seg.merged_into = ""
+    else:
+        groups: list[list[date]] = [[remaining[0]]]
+        for d in remaining[1:]:
+            if cal.adjacent_workday(workdays, groups[-1][-1]) == d:
+                groups[-1].append(d)
+            else:
+                groups.append([d])
+        seg.start_date, seg.end_date = groups[0][0], groups[0][-1]
+        seg.content_version += 1
+        if seg.print_status == "printed":
+            seg.print_status = "reprint_needed"
+        for g in groups[1:]:
+            ns = LeaveSegment(
+                code=_next_code(db), child_id=child.id, leave_type=seg.leave_type,
+                reason=seg.reason, start_date=g[0], end_date=g[-1],
+                scope=seg.scope, receiver_teacher=seg.receiver_teacher,
+            )
+            db.add(ns)
+            db.flush()
+            new_codes.append(ns.code)
+    seg.updated_at = datetime.now()
+    db.flush()
+    _audit(db, "leave", seg.code, action_label, audit_before,
+           {"start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
+            "active": seg.active, "reason": reason, "operator": operator}, operator)
+    _log_month_diffs(db, before_amounts, action_label, f"请假段 {seg.code}")
+    return {"ok": True, "changed": True, "code": seg.code, "active": seg.active,
+            "start_date": cal.fmt_date(seg.start_date), "end_date": cal.fmt_date(seg.end_date),
+            "new_segments": new_codes}
 
 
 def segment_view(db: Session, s: LeaveSegment, month: str | None = None) -> dict:
@@ -329,12 +565,19 @@ def month_notes(db: Session, month: str) -> dict:
     return {"notes": notes, "pages": paginate_notes(notes)}
 
 
+def _mentions_month(payload, month: str) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    return any(isinstance(v, str) and v.startswith(month) for v in payload.values())
+
+
 def audit_list(db: Session, month: str) -> list[dict]:
     logs = list(db.query(AuditLog).order_by(AuditLog.id.desc()))
     result = []
     for log in logs:
+        before = json.loads(log.before_json or "{}")
         after = json.loads(log.after_json or "{}")
-        if isinstance(after, dict) and str(after.get("date", "")).startswith(month):
+        if _mentions_month(before, month) or _mentions_month(after, month):
             result.append({
                 "id": log.id, "entity": log.entity, "entity_id": log.entity_id,
                 "action": log.action, "before": log.before_json, "after": log.after_json,
