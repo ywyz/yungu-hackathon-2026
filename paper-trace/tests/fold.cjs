@@ -123,6 +123,27 @@ function run(FoldTracker,spec) {
   return {n,peak};
 }
 
+function patternedBackground(FoldTracker,color){
+  const spec={color,kind:'lr'};
+  function render(covered,folded){
+    const pixels=image(spec,0,folded?1:0).pixels;
+    for(let y=0;y<HEIGHT;y++)for(let x=0;x<WIDTH;x++){
+      const i=4*(y*WIDTH+x);
+      if(pixels[i]===41&&(((x>>4)^(y>>4))&1))pixels.set([137,141,149,255],i);
+      if(covered&&x>=130&&x<240&&y>=63&&y<207)pixels.set([214,151,123,255],i);
+    }
+    return pixels;
+  }
+  const tr=new FoldTracker('lr'),flat=render(false,false);
+  assert(tr.pick(flat,WIDTH,HEIGHT,240,135));
+  let time=0;
+  const hold=pixels=>Array.from({length:25},()=>tr.update(pixels,WIDTH,HEIGHT,time+=DT).state);
+  assert.equal(hold(flat).at(-1),'ready');
+  assert(hold(render(true,false)).every(s=>s==='uncertain'),'patterned background half-cover');
+  assert.equal(hold(flat).at(-1),'ready');
+  assert.equal(hold(render(false,true)).at(-1),'matched','fold on patterned background');
+}
+
 if (require.main===module) {
   const {FoldTracker}=require('../fold.js');
   let total=0,passed=0;
@@ -138,5 +159,9 @@ if (require.main===module) {
     }
   }
   console.log('Fold pixel tests:',passed+'/'+cases.length,'| passing frames',total);
+  for(const color of Object.keys(colors)){
+    patternedBackground(FoldTracker,color);
+    console.log('PASS',color,'/ patterned background / half-cover, recovery and fold | frames 100');
+  }
 }
 module.exports={image,cases,run};

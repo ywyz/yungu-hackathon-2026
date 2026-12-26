@@ -54,6 +54,11 @@
       this.color=null;
       this.last=null;
       this.initialArea=0;
+      this.failure=null;
+      this.preview=null;
+      this.support=null;
+      this.pale=false;
+      this.light=null;
     }
     pick(rgba,w,h,x,y) {
       this.reset();
@@ -69,15 +74,23 @@
       }
       const color=channels.map(a=>a.sort((a,b)=>a-b)[a.length>>1]);
       const high=Math.max(...color), chroma=high-Math.min(...color);
-      if (high<35 || chroma<Math.max(14,high*0.075)) return false;
+      // White balance can turn a light sheet nearly neutral, with one or two
+      // clipped channels. Hue is unreliable there, even between adjacent frames.
+      this.pale=high>=145 && chroma<high*.15;
+      if (high<35 || !this.pale && chroma<Math.max(14,high*0.075)) {
+        this.failure=high<35?'dark':'pale';
+        return false;
+      }
       if (this.w!==w || this.h!==h) {
         this.w=w; this.h=h;
         this.mask=new Uint8Array(w*h);
         this.queue=new Int32Array(w*h);
         this.left=new Int32Array(h);
         this.right=new Int32Array(h);
+        this.scratch=null;
       }
       this.color=color;
+      this.light=(color[0]+2*color[1]+color[2])/4;
       this.segment(rgba);
       // If the sampled colour also covers most of the border, the background
       // and the paper cannot be reliably separated using that sample.
@@ -85,9 +98,11 @@
       for(let i=0;i<w;i++) border+=this.mask[i]+this.mask[(h-1)*w+i];
       for(let j=1;j<h-1;j++) border+=this.mask[j*w]+this.mask[(j+1)*w-1];
       const seed=y*w+x;
-      if (!this.mask[seed] || border>(2*w+2*h-4)*0.48 ||
-          !this.component(seed)) {
+      const reject=!this.mask[seed]?'seed':border>(2*w+2*h-4)*0.48?'background':
+        !this.component(seed)?'patch':null;
+      if (reject) {
         this.reset();
+        this.failure=reject;
         return false;
       }
       this.initialArea=this.last.area;
@@ -96,6 +111,50 @@
 
     segment(rgba) {
       const [R,G,B]=this.color, peak=Math.max(R,G,B);
+      if(this.pale){
+        // The background may also be nearly grey. Follow exposure at the
+        // last paper centre and retain a lower bound tied to calibration.
+        const initial=(R+2*G+B)/4;
+        if(this.last){
+          const x=Math.floor(this.last.center[0]),y=Math.floor(this.last.center[1]);
+          const values=[];
+          for(let j=y-6;j<=y+6;j+=3)for(let i=x-6;i<=x+6;i+=3){
+            if(i<0||j<0||i>=this.w||j>=this.h)continue;
+            const k=4*(j*this.w+i);
+            const r=rgba[k],g=rgba[k+1],b=rgba[k+2];
+            if(Math.max(r,g,b)-Math.min(r,g,b)<45 && (R>B+6 || r-b<=12))
+              values.push((r+2*g+b)/4);
+          }
+          const mid=values.sort((a,b)=>a-b)[values.length>>1];
+          if(values.length>=13&&mid>=Math.max(110,initial*.50))this.light+=.7*(mid-this.light);
+        }
+        const low=Math.max(95,initial*.43,this.light-35),high=this.light+35;
+        const rg=(R-G)/peak,gb=(G-B)/peak;
+        // A nearly neutral, non-clipped sample carries little hue information.
+        // Bound the channel differences directly so a similarly bright but
+        // slightly tinted background cannot bridge the edge of the sheet.
+        const neutral=peak<250 && peak-Math.min(R,G,B)<peak*.06;
+        const {mask}=this;
+        for(let p=0,j=0;p<mask.length;p++,j+=4){
+          const r=rgba[j],g=rgba[j+1],b=rgba[j+2],m=Math.max(r,g,b);
+          const light=r+2*g+b;
+          if(light<4*low||light>4*high){mask[p]=0;continue;}
+          if(neutral){
+            const dr=r-R,dg=g-G,db=b-B;
+            mask[p]=Math.max(dr,dg,db)-Math.min(dr,dg,db)<13?1:0;
+            continue;
+          }
+          // Allow a neutral highlight. Limit the combined deviation so that
+          // warm fingers and most shaded backgrounds stay outside the mask.
+          const x=r-g-rg*m,y=g-b-gb*m;
+          mask[p]=Math.min(r,g,b)>.80*m &&
+            (R>B+6 || r-b<=12) &&
+            Math.abs(x)<.09*m+4 && Math.abs(y)<.096*m+4 &&
+            Math.abs(x+y)<.142*m+4 ? 1 : 0;
+        }
+        this.openMask();
+        return;
+      }
       const X=R-0.5*(G+B), Y=(G-B)*0.8660254;
       const length=Math.hypot(X,Y), u=X/length, v=Y/length;
       const saturation=length/peak;
@@ -121,6 +180,30 @@
         const d=x*u+y*v;
         mask[p]=d>7 && d>low*m && d<high*m+2 &&
           Math.abs(x*v-y*u)<0.245*d+3 ? 1 : 0;
+      }
+    }
+
+    // Break narrow bridges to sleeves or background. Truncate the window at
+    // image boundaries so a genuinely cropped sheet still touches the frame.
+    openMask(){
+      const {w,h,mask}=this;
+      const step=w+1,r=5;
+      const sums=this.scratch??=new Int32Array(step*(h+1));
+      for(const erode of [true,false]){
+        for(let y=0;y<h;y++){
+          let row=0;
+          for(let x=0,k=(y+1)*step+1;x<w;x++,k++){
+            row+=mask[y*w+x];sums[k]=sums[k-step]+row;
+          }
+        }
+        for(let y=0;y<h;y++){
+          const top=Math.max(0,y-r),bottom=Math.min(h,y+r+1),a=top*step,b=bottom*step;
+          for(let x=0;x<w;x++){
+            const l=Math.max(0,x-r),u=Math.min(w,x+r+1);
+            const count=sums[b+u]-sums[a+u]-sums[b+l]+sums[a+l];
+            mask[y*w+x]=erode?Number(count===(bottom-top)*(u-l)):Number(count>0);
+          }
+        }
       }
     }
 
@@ -173,10 +256,25 @@
       return best;
     }
 
-    find(rgba,w,h) {
+    find(rgba,w,h,preview=false) {
       if (!this.color || w!==this.w || h!==this.h || rgba.length!==w*h*4) return null;
       this.segment(rgba);
+      // Flood fill consumes the mask. Retain one working copy for testing
+      // whether the middle is clear, shared with the optional debug view.
+      this.support??=new Uint8Array(this.mask.length);
+      this.support.set(this.mask);
+      this.preview=preview?this.support:null;
       return this.component();
+    }
+    clearMiddle(corners){
+      const [a,b,,d]=corners;
+      let missing=0;
+      for(let i=4;i<=12;i++)for(let j=4;j<=12;j++){
+        const x=Math.floor(a[0]+((b[0]-a[0])*i+(d[0]-a[0])*j)/16);
+        const y=Math.floor(a[1]+((b[1]-a[1])*i+(d[1]-a[1])*j)/16);
+        if(!this.support[y*this.w+x]&&++missing>3)return false;
+      }
+      return true;
     }
   }
   if (typeof module!=='undefined' && module.exports) module.exports={FoldMask};

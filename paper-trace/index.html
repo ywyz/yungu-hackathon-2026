@@ -27,6 +27,7 @@
   <div class="intro">
     <div><h1 id="title">长方形折纸实验</h1><p id="subtitle">选一种折法，跟着箭头折，再把纸放平看看结果。</p></div>
     <div class="actions">
+      <select id="cameraSelect" aria-label="选择摄像头" hidden></select>
       <input type="file" id="file" accept="video/*" hidden>
       <button id="import"><i data-icon="upload"></i>导入视频</button>
       <button class="primary" id="camera"><i data-icon="camera"></i>开启摄像头</button>
@@ -52,6 +53,7 @@
         </div>
         <div id="liveSource" hidden>
           <span id="inputName"></span><button class="plain link" id="back"><i data-icon="undo"></i>返回样片</button>
+          <label id="mirrorRow" hidden><input id="mirror" type="checkbox" checked>镜像预览</label>
         </div>
         <button class="plain expand" title="全屏" aria-label="切换全屏" id="full"><i data-icon="full"></i></button>
       </div>
@@ -59,8 +61,10 @@
         <div id="screen">
           <canvas id="view" width="1280" height="720" aria-label="输入画面"></canvas>
           <canvas id="overlay" width="1280" height="720" aria-label="剪线与纸张定位，取色时点击彩纸，定位后可拖动端点"></canvas>
+          <div id="aim" hidden></div>
           <span class="sourceLabel" id="sourceLabel">合成样片</span>
           <span id="status" role="status"></span>
+          <span id="lastVerdict" hidden aria-live="polite"></span>
           <div id="prompt" hidden></div>
         </div>
         <div class="transport">
@@ -96,6 +100,7 @@
         </div>
         </div>
         <label class="row toggle">显示纸张定位框<input id="outline" type="checkbox" role="switch" checked></label>
+        <label id="autoRow" class="row toggle">相机居中自动取色<input id="autoPick" type="checkbox" role="switch"></label>
         <label id="speakRow" class="row toggle">本机语音提示<input id="speak" type="checkbox" role="switch"></label>
       </section>
       <section class="panel results">
@@ -110,10 +115,25 @@
       </section>
     </aside>
   </div>
+  <details id="foldDebug" class="panel">
+    <summary>折纸调试 · 仅本机显示</summary>
+    <div class="debugGrid">
+      <figure><figcaption>输入画面</figcaption><canvas id="debugInput"></canvas></figure>
+      <figure><figcaption>颜色分割 · 轮廓、角点与折痕</figcaption><canvas id="debugMask"></canvas></figure>
+      <div class="debugData">
+        <h3 id="debugState">等待取色</h3>
+        <p id="debugNumbers"></p>
+        <h3>最近状态变化</h3>
+        <p id="debugEvents"></p>
+      </div>
+    </div>
+    <p>角点按取色时的顺序编号。面积以分析像素为单位。轮廓不可靠时隐藏角点与折痕。相机关闭即清除画面。</p>
+    <button id="history" hidden></button>
+  </details>
   <section class="guide panel" id="foldGuide">
     <h2>用手边的长方形纸试一试</h2>
     <ol>
-      <li><strong>铺一块深色桌垫</strong><p>先试粉红纸，再试米黄纸。让镜头尽量正对桌面，避开强反光。</p></li>
+      <li><strong>让镜头正对纸面</strong><p>可手持纸边朝向镜头，让四角都入镜。背景尽量简单，避开强反光。</p></li>
       <li><strong>展开纸张，点击纸面</strong><p>选好折法，整张纸横放或竖放。点击画面里的纸张取色，换纸时重新点选。</p></li>
       <li><strong>沿虚线折，移开双手</strong><p>把纸放回原来的高度，保持一秒。只比对看得到的外形，展开后可再试。</p></li>
     </ol>
@@ -161,6 +181,7 @@
 <script src="fold.js"></script>
 <script src="fold-demo.js"></script>
 <script src="fold-ui.js"></script>
+<script src="fold-debug.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

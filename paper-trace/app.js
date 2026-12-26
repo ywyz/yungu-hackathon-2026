@@ -32,6 +32,9 @@
   const small=document.createElement('canvas'),scan=small.getContext('2d',{willReadFrequently:true});
   const W=1280,H=720;
   const foldUI=window.FoldUI;
+  const debug=window.FoldDebug,history=[];
+  let selectionError=null;
+  let lastProbe=-Infinity,probe=null,streak=0;
   let folding=true,method='lr',paper='pink',scenario='correct';
   let tr=new FoldVision.FoldTracker(method);
   const templates={corner:[[1,.38],[.62,0]],across:[[1,.5],[0,.5]],diagonal:[[1,1],[0,0]]};
@@ -55,8 +58,13 @@
   }
   const mapPoint=p=>[box.x+box.w*p[0]/small.width,box.y+box.h*p[1]/small.height];
   function resetStats(){
-    stats={frames:0,shown:0,breaks:0,attempts:0,elapsed:0,intervals:0,previous:null,priorOK:false,ms:[],errors:[],jump:0};
-    stats.fold={kind:method,outcome:'search',framesByState:{},checks:[],fraction:null,unknowns:0};
+    foldUI.clearVerdict();
+    stats={frames:0,shown:0,breaks:0,attempts:0,elapsed:0,intervals:0,previous:null,priorOK:false,
+      timings:new Map(),timedFrames:0,totalMs:0,lastMs:null,errors:[],jump:0};
+    stats.events=[];stats.samples=[];stats.reasons={};stats.eventCount=0;
+    stats.probes={};
+    stats.startTime=null;stats.lastSample=-Infinity;stats.camera=null;stats.folding=folding;
+    stats.fold={kind:method,outcome:'search',framesByState:{},checks:[],checkCount:0,fraction:null,unknowns:0};
     started=false;refreshStats();
   }
   function percentile(list,p){
@@ -64,13 +72,24 @@
     const data=list.slice().sort((a,b)=>a-b);
     return +data[Math.ceil(data.length*p)-1].toFixed(2);
   }
+  // Report P95 over the whole session without retaining and resorting one
+  // duration per video frame. Bucket at the same precision as the export.
+  function timingP95(s){
+    let remaining=Math.ceil(s.timedFrames*.95);
+    for(const ms of [...s.timings.keys()].sort((a,b)=>a-b)){
+      remaining-=s.timings.get(ms);
+      if(remaining<=0)return ms;
+    }
+    return null;
+  }
   function metrics(){
     const s=stats;
     return {
+      videoFps:s.camera?.videoFps??null,lastMs:s.lastMs,
       processed:s.frames,drawn:s.shown,visiblePercent:s.frames?+(100*s.shown/s.frames).toFixed(1):null,
       updatesPerSecond:s.elapsed>0?+(s.intervals/s.elapsed).toFixed(1):null,
-      meanAlgorithmMs:s.ms.length?+(s.ms.reduce((a,b)=>a+b,0)/s.ms.length).toFixed(2):null,
-      p95AlgorithmMs:percentile(s.ms,.95),breaks:s.breaks,calibrations:s.attempts,
+      meanAlgorithmMs:s.timedFrames?+(s.totalMs/s.timedFrames).toFixed(2):null,
+      p95AlgorithmMs:timingP95(s),breaks:s.breaks,calibrations:s.attempts,
       demoCornerP95px:percentile(s.errors,.95),demoComparedFrames:s.errors.length,
       demoLargeErrorFrames:s.errors.length?s.jump:null
     };
@@ -81,7 +100,7 @@
     $('speed').textContent=m.meanAlgorithmMs??'—';
     $('rate').textContent=m.visiblePercent??'—';
     $('losses').textContent=measured?m.breaks:'—';
-    $('save').disabled=!measured;
+    $('save').disabled=!measured&&!(folding&&sawInput());
     $('quality').textContent=!measured?(source==='demo'?'播放样片，查看逐帧识别结果。':'点选纸面后开始统计。'):
       (source==='demo'&&m.demoComparedFrames?'样片纸角误差 P95 为 '+m.demoCornerP95px+' px · 已测 '+m.processed+' 帧':'已测 '+m.processed+' 帧 · 显示占比不代表跟随准确率');
     if(folding){
@@ -89,10 +108,12 @@
       $('rate').textContent=f.fraction==null?'—':Math.round(f.fraction*100);
       $('losses').textContent=measured?f.unknowns:'—';
       if(measured)$('quality').textContent='已测 '+m.processed+' 帧 · '+(f.checks.length?'最近一次核对'+(f.checks.at(-1).state==='matched'?'外形相符':'需要调整'):'等待纸张放平后核对');
+      if(f.occlusionPercent!=null)$('quality').textContent='已测 '+m.processed+' 帧 · 预计整纸 '+f.projectedPx+' px² · 疑似遮挡约 '+Math.round(f.occlusionPercent)+'%';
     }
     statsAt=performance.now();
   }
-  $('save').onclick=()=>{
+  function sawInput(){return stats.camera?.frames>0||stats.events.some(e=>e.state==='invalid')||stats.frames>0;}
+  function reportData(){
     const report={test:'纸上奇遇 · 剪线跟随',input:source==='demo'?'合成片段 · '+scenarios[scene]:source==='file'?'本地视频':'摄像头',
       date:new Date().toISOString(),resolution:[small.width,small.height],line,metrics:metrics(),
       notes:'识别耗时仅计算像素分割与四边形追踪。显示占比不等于跟随准确率。仅样片首次标定后连续追踪的帧对照四角真值，按每帧最大纸角距离统计分析像素误差，超过短边 20% 计为大误差。实拍须人工核对跳角。'};
@@ -101,13 +122,44 @@
       if(source==='demo')report.input='合成片段 · '+(paper==='pink'?'粉红纸':'米黄纸')+' · '+$('scenario').selectedOptions[0].text;
       report.fold=stats.fold;
       delete report.line;
-      for(const k of ['demoCornerP95px','demoComparedFrames','demoLargeErrorFrames','breaks','visiblePercent','drawn'])delete report.metrics[k];
-      report.notes='仅比较可见轮廓。fraction 是相对展开纸张的投影面积。checks 记录稳定状态变化，不代表折纸次数或准确率。unknowns 为无法判断事件数。识别耗时不含相机与绘制。';
+      for(const k of ['demoCornerP95px','demoComparedFrames','demoLargeErrorFrames','visiblePercent','drawn'])delete report.metrics[k];
+      report.diagnostics={camera:stats.camera,events:stats.events,eventCount:stats.eventCount,
+        framesByReason:stats.reasons,autoPickByReason:stats.probes,samples:stats.samples};
+      report.notes='fraction 是可见纸面相对估计整纸的面积比例。仅在可估算展开纸面时给出 occlusionPercent，阴影与分割误差也会使其增大。checks 是稳定状态变化，不代表试验次数或准确率。unknowns 为无法判断事件数。识别耗时不含相机与绘制。';
     }
+    return report;
+  }
+  function archive(){
+    if(source!=='camera'||!stats.folding||!sawInput()||stats.archived)return;
+    stats.archived=true;
+    history.push(reportData());
+    if(history.length>20)history.shift();
+    $('history').hidden=false;
+    $('history').textContent='导出最近 '+history.length+' 轮已结束的相机测试（仅数值）';
+  }
+  function download(report){
     const href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=href;a.download='paper-trace-'+source+'-'+Date.now()+'.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(href),2000);
   };
+  $('save').onclick=()=>download(reportData());
+  $('history').onclick=()=>download(history);
+  function trace(state,reason){
+    const s=stats;
+    s.startTime??=time;
+    const ms=Math.round((time-s.startTime)*1000);
+    const prev=s.events.at(-1);
+    if(prev?.state!==state||prev?.reason!==reason){
+      s.eventCount++;
+      s.events.push({ms,frame:s.frames,state,reason});
+      if(s.events.length>500)s.events.shift();
+    }
+    if(result?.state && ms-s.lastSample>=200){
+      s.samples.push({ms,frame:s.frames,state,reason,...debug.geometry(tr,result)});
+      if(s.samples.length>1500)s.samples.shift();
+      s.lastSample=ms;
+    }
+  }
   function record(cost){
     const s=stats;
     if(!started)return;
@@ -115,15 +167,26 @@
     if(folding){
       const f=s.fold,state=result.state||'search';
       f.framesByState[state]=(f.framesByState[state]||0)+1;
+      if(result.reason)s.reasons[result.reason]=(s.reasons[result.reason]||0)+1;
+      trace(state,result.reason);
       if(state!==f.outcome){
         if(state==='uncertain')f.unknowns++;
-        if(state==='matched'||state==='mismatch')f.checks.push({state,reason:result.reason,frame:s.frames});
+        if(state==='matched'||state==='mismatch'){
+          f.checkCount++;
+          f.checks.push({state,reason:result.reason,frame:s.frames});
+          if(f.checks.length>500)f.checks.shift();
+        }
       }
       f.outcome=state;f.fraction=result.fraction==null?null:+result.fraction.toFixed(3);
+      f.occlusionPercent=result.occlusionEstimate==null?null:+(100*result.occlusionEstimate).toFixed(1);
+      f.projectedPx=result.projectedPx??null;
     }
     if(s.previous!==null&&time>s.previous){s.elapsed+=time-s.previous;s.intervals++;}
     s.previous=time;
-    if(cost!==null)s.ms.push(cost);
+    if(cost!==null){
+      s.timedFrames++;s.totalMs+=cost;s.lastMs=+cost.toFixed(2);
+      s.timings.set(s.lastMs,(s.timings.get(s.lastMs)||0)+1);
+    }
     if(!result.ok && s.priorOK)s.breaks++;
     s.priorOK=result.ok;
     if(result.ok){
@@ -200,37 +263,92 @@
   }
   function analyze(isFrame){
     let cost=null;
-    if(choosing)result={ok:false,reason:retryPick?'invalid':'pick'};
+    if(isFrame&&choosing&&autoEnabled()&&autoPick())return;
+    const inspect=folding&&debug.due();
+    if(choosing)result={ok:false,reason:retryPick?'invalid':'pick',detail:selectionError};
     else if(tr.locked)result={ok:false,reason:'lost'};
     else{
       const start=performance.now();
-      result=tr.update(rgba,small.width,small.height,time*1000);
+      result=tr.update(rgba,small.width,small.height,time*1000,inspect);
       cost=performance.now()-start;
-      if(!result.ok&&!(folding?tr.base:tr.prev)){choosing=true;retryPick=true;result.reason='invalid';}
+      if(!result.ok&&!(folding?tr.base:tr.prev)){
+        choosing=true;retryPick=true;result.detail=selectionError=result.reason;result.reason='invalid';
+      }
     }
     if(!result.ok)drag=null;
     if(isFrame)record(cost);
     feedback(result.reason);overlay();
+    if(choosing&&autoEnabled()){
+      const help={edges:'四角都要入镜',small:'纸面稍靠近镜头',center:'对准白框',dark:'移到亮一些的地方',
+        pale:'纸面太暗或颜色太浅',sparse:'露出更多纸面',flat:'展开纸张，朝向镜头',steady:'稳住一秒'};
+      $('prompt').textContent=(help[selectionError]||'展开纸张，对准白框停一秒')+' · 也可以点击纸面取色';
+    }
+    if(inspect)debug.render(small,tr,result,stats,metrics());
+  }
+  function autoEnabled(){
+    return folding&&source==='camera'&&$('autoPick').checked;
+  }
+  function resetProbe(){
+    lastProbe=-Infinity;probe=null;streak=0;
+    $('aim').hidden=!(autoEnabled()&&choosing&&available);
+  }
+  $('autoPick').onchange=()=>{
+    resetProbe();
+    if(!autoEnabled()&&choosing&&source==='camera')$('prompt').textContent='展开整张纸，点击纸面取色。';
+  };
+  function autoPick(){
+    if(time-lastProbe<.18)return false;
+    lastProbe=time;
+    const next=new FoldVision.FoldTracker(method),w=small.width,h=small.height;
+    const ok=next.pick(rgba,w,h,w/2,h/2);
+    const r=ok?next.update(rgba,w,h,time*1000):null;
+    const m=next.region;
+    function probeReason(key){
+      selectionError=key;
+      stats.probes[key]=(stats.probes[key]||0)+1;
+    }
+    if(!r?.ok||m.area<w*h*.055||Math.max(...next.color)<125||
+        Math.abs(m.center[0]-w/2)>w*.16||Math.abs(m.center[1]-h/2)>h*.17){
+      streak=0;probe=null;
+      probeReason(next.mask.failure||r?.reason||(m&&m.area<w*h*.055?'small':'center'));
+      return false;
+    }
+    const stable=probe&&Math.abs(m.area/probe.region.area-1)<.12&&
+      Math.hypot(m.center[0]-probe.region.center[0],m.center[1]-probe.region.center[1])<h*.06&&
+      Math.abs(next.color[1]-probe.color[1])<18;
+    streak=stable?streak+1:1;
+    probe=next;
+    if(streak<5){probeReason('steady');return false;}
+    probeReason('picked');
+    pick(W/2,H/2);
+    return !choosing;
   }
   function pick(x,y,initial=false){
     if(!available||!rgba)return;
     const px=(x-box.x)/box.w,py=(y-box.y)/box.h;
     if(px<0||px>1||py<0||py>1)return;
+    selectionError=null;
     choosing=!tr.pick(rgba,small.width,small.height,px*small.width,py*small.height);
     retryPick=choosing;
     swatch();
-    if(choosing){result={ok:false};feedback('invalid');overlay();return;}
+    if(choosing){
+      if(folding){selectionError=tr.mask.failure;trace('invalid',selectionError);}
+      result={ok:false,reason:'invalid',detail:selectionError};feedback('invalid');overlay();refreshStats();return;
+    }
     analyze(false);
     if(result.ok){
-      if(folding)foldUI.preview(method,tr.base,tr.color);
+      resetProbe();
+      if(folding){foldUI.preview(method,tr.base,tr.color);trace(result.state,result.reason);}
       stats.attempts++;stats.previous=null;started=true;
       if(initial)stats.fromStart=true;
-    }
+    }else if(folding)trace('invalid',selectionError);
     refreshStats();
   }
   function clearSelection(){
+    debug.clear();selectionError=null;
     choosing=true;retryPick=false;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
-    if(folding){started=false;foldUI.preview(method,null,null);}
+    resetProbe();
+    if(folding){started=false;if(stats)stats.priorOK=false;foldUI.preview(method,null,null);}
   }
   $('select').onclick=clearSelection;
   function paint(initial=false,count=true){
@@ -239,9 +357,16 @@
     else{
       if(video.readyState<2||!video.videoWidth)return;
       truth=null;
-      ctx.drawImage(video,box.x,box.y,box.w,box.h);
+      // Mirror the input before analysis. Pointer, crease and arrow all remain
+      // in display coordinates, including asymmetric diagonal folds.
+      if(folding&&source==='camera'&&$('mirror').checked){
+        ctx.save();ctx.translate(2*box.x+box.w,0);ctx.scale(-1,1);
+        ctx.drawImage(video,box.x,box.y,box.w,box.h);
+        ctx.restore();
+      }else ctx.drawImage(video,box.x,box.y,box.w,box.h);
     }
-    available=true;$('select').disabled=false;
+    if(!available){available=true;resetProbe();}
+    $('select').disabled=false;
     scan.drawImage(view,box.x,box.y,box.w,box.h,0,0,small.width,small.height);
     rgba=scan.getImageData(0,0,small.width,small.height).data;
     if(initial)pick(W/2,H/2,true);
@@ -291,6 +416,7 @@
 
   // Source changes invalidate pending camera permissions and callbacks.
   function endInput(){
+    archive();
     epoch++;playing=false;available=false;rgba=null;needsSeek=false;lastFrame=-1;videoCount=-1;
     $('select').disabled=true;
     video.onloadeddata=video.onended=video.onerror=video.onseeked=video.onresize=null;
@@ -323,6 +449,7 @@
       $('dimensions').textContent='摄像头已释放 · 可导出本次数据';
     }
     $('cameraInfo').hidden=!cam;
+    $('mirrorRow').hidden=!folding||source!=='camera';
     for(const id of ['play','again','time','duration','seek'])$(id).hidden=cam;
     $('play').innerHTML=icon(playing?'pause':'play');
     $('play').setAttribute('aria-label',playing?'暂停':time>=total?'重播':'播放');
@@ -369,16 +496,18 @@
   $('again').onclick=()=>restart(false);
   function stopCamera(){
     if(source!=='camera')return;
+    foldUI.clearVerdict();
     if(!available){demo('main');return;}
+    archive();debug.clear();
     epoch++;playing=false;available=false;rgba=null;drag=null;result=null;
     video.onresize=null;
     for(const track of stream.getTracks()){track.onended=null;track.stop();}
     stream=null;video.pause();video.srcObject=null;
-    source='stopped';tr.reset();scan.clearRect(0,0,small.width,small.height);
+    source='stopped';tr.reset();resetProbe();scan.clearRect(0,0,small.width,small.height);
     ctx.fillStyle='#213b37';ctx.fillRect(0,0,W,H);overlay();
     $('select').disabled=true;$('status').className='';$('status').dataset.mode='stopped';
     $('status').textContent='已关闭';$('prompt').hidden=false;
-    $('prompt').textContent=stats.frames?'已清除画面，检测数据保留至下一次测试':'已清除画面';
+    $('prompt').textContent=stats.archived?'画面已清除，数值记录保留在本页的折纸调试中':stats.frames?'已清除画面，检测数据保留至下一次测试':'已清除画面';
     $('tip').textContent='可以导出本次检测数据，或重新开启摄像头开始下一次验证。';
     buttons();refreshStats();
   }
@@ -392,10 +521,39 @@
   function fail(text){demo('main');notice(text);}
   function loaded(){
     if(!video.videoWidth||!video.videoHeight)return;
+    if(source==='camera'&&stream){
+      const {width,height,frameRate}=stream.getVideoTracks()[0].getSettings();
+      stats.camera={width,height,frameRate,mirrored:folding&&$('mirror').checked,frames:0,seconds:0,videoFps:null};
+      stats.firstVideo=null;
+    }
     setSize(video.videoWidth,video.videoHeight);clearSelection();
     if(source==='file')total=Number.isFinite(video.duration)?video.duration:Math.max(time,1);
     paint(false,false);buttons();
   }
+  // Browser-scoped identifiers stay in memory and are never part of a report.
+  const cameraSelect=$('cameraSelect');
+  $('mirror').onchange=()=>{
+    if(source!=='camera'||!folding||!available)return;
+    archive();resetStats();loaded();
+  };
+  let cameras=[];
+  async function listCameras(){
+    if(!navigator.mediaDevices?.enumerateDevices)return;
+    try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      const selected=stream?.getVideoTracks()[0]?.getSettings().deviceId||cameras[cameraSelect.selectedIndex]?.deviceId;
+      cameras=devices.filter(d=>d.kind==='videoinput'&&d.label&&d.deviceId);
+      cameraSelect.replaceChildren(...cameras.map((d,i)=>new Option(d.label,String(i))));
+      const previous=cameras.findIndex(d=>d.deviceId===selected);
+      if(previous>=0)cameraSelect.selectedIndex=previous;
+      cameraSelect.hidden=cameras.length<2;
+    }catch{cameraSelect.hidden=true;cameras=[];}
+  }
+  listCameras();
+  navigator.mediaDevices?.addEventListener?.('devicechange',listCameras);
+  cameraSelect.onchange=()=>{
+    if(source==='camera'){stopCamera();$('camera').click();}
+  };
   $('camera').onclick=async()=>{
     if(source==='camera'){stopCamera();return;}
     if(!navigator.mediaDevices?.getUserMedia){
@@ -403,9 +561,12 @@
     }
     pending('camera');const current=epoch;
     try{
-      const feed=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});
+      const device=cameras[cameraSelect.selectedIndex];
+      const constraints={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}};
+      if(device&&!cameraSelect.hidden)constraints.deviceId={exact:device.deviceId};
+      const feed=await navigator.mediaDevices.getUserMedia({video:constraints,audio:false});
       if(current!==epoch){feed.getTracks().forEach(t=>t.stop());return;}
-      stream=feed;video.srcObject=feed;
+      stream=feed;video.srcObject=feed;listCameras();
       feed.getVideoTracks()[0].onended=()=>{if(current===epoch){stopCamera();notice('摄像头已断开，请检查连接后重试。');}};
       await video.play();
       if(current!==epoch)return;
@@ -414,6 +575,7 @@
     }catch(err){
       if(current!==epoch)return;
       const errors={NotAllowedError:'未获得摄像头权限，请在浏览器中允许访问后重试。',NotFoundError:'没有找到摄像头。接好摄像头后重试，或导入本地视频。',NotReadableError:'摄像头可能正被其他应用占用，请先释放设备后重试。'};
+      listCameras();
       fail(errors[err.name]||'无法开启摄像头，请检查设备或改用本地视频。');
     }
   };
@@ -442,6 +604,14 @@
         return;
       }
       videoCount=count;waited=now;
+      if(source==='camera'&&stats.camera&&count){
+        const c=stats.camera;
+        const first=stats.firstVideo??={count,now};
+        c.frames=count-first.count+1;
+        c.seconds=+((now-first.now)/1000).toFixed(3);
+        if(c.seconds>=1)c.videoFps=+((c.frames-1)/c.seconds).toFixed(1);
+        if(!started&&now-statsAt>350)refreshStats();
+      }
       time=source==='camera'?now/1000:video.currentTime;
       if(source==='file'&&!Number.isFinite(video.duration))total=time+1;
     }
@@ -452,17 +622,18 @@
     if(document.hidden && source==='camera'){stopCamera();notice('切换到后台后已关闭摄像头。');}
     else if(document.hidden&&playing)pause();
   });
-  window.addEventListener('pagehide',()=>{if(source==='camera')demo('main');});
+  window.addEventListener('pagehide',()=>{if(source==='camera')stopCamera();});
   $('full').onclick=async()=>{try{await $('stage').requestFullscreen();}catch{notice('当前浏览器不支持全屏。');}};
   $('exit').onclick=()=>document.exitFullscreen();
   document.onfullscreenchange=()=>{$('exit').hidden=!document.fullscreenElement;};
   function switchMode(useFold){
+    archive();
     foldUI.speechOff();
     folding=useFold;
     tr=folding?new FoldVision.FoldTracker(method):new PaperTracker();
     $('foldMode').setAttribute('aria-pressed',String(folding));
     $('cutMode').setAttribute('aria-pressed',String(!folding));
-    for(const id of ['foldOptions','foldGuide','speakRow','foldHelp'])$(id).hidden=!folding;
+    for(const id of ['foldOptions','foldGuide','speakRow','autoRow','foldHelp','foldDebug'])$(id).hidden=!folding;
     for(const id of ['cutOptions','cutGuide','cutHelp'])$(id).hidden=folding;
     $('title').textContent=folding?'长方形折纸实验':'剪线跟随实验';
     $('subtitle').textContent=folding?'选一种折法，跟着箭头折，再把纸放平看看结果。':'转动一张普通彩纸，看看剪线能否跟住同一个角。';
@@ -477,13 +648,18 @@
   $('cutMode').onclick=()=>{if(folding)switchMode(false);};
   document.querySelectorAll('[data-fold]').forEach(btn=>btn.onclick=()=>{
     if(method===btn.dataset.fold)return;
+    archive();
     method=btn.dataset.fold;
     tr=new FoldVision.FoldTracker(method);
     document.querySelectorAll('[data-fold]').forEach(el=>el.setAttribute('aria-pressed',String(el===btn)));
     $('scenario').querySelector('[value=third]').disabled=method==='diag';
     if(method==='diag'&&scenario==='third')scenario=$('scenario').value='correct';
     if(source==='demo')demo('main',playing);
-    else if(source!=='stopped'){if(source==='file')pause();clearSelection();resetStats();}
+    else if(source!=='stopped'){
+      if(source==='file')pause();
+      clearSelection();resetStats();
+      if(source==='camera'&&available)loaded();
+    }
   });
   document.querySelectorAll('[data-color]').forEach(btn=>btn.onclick=()=>{
     paper=btn.dataset.color;
