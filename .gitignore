@@ -16,3 +16,13 @@ node_modules/
 .env
 .DS_Store
 Thumbs.db
+
+# 本轮部署防护：本地备份与无关目录不入库
+backups/
+paper-trace/
+.env.production
+.env.production.local
+
+.env.local
+.env
+.env.local
