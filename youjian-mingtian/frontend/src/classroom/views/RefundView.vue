@@ -1,0 +1,214 @@
+<template>
+  <div>
+    <h2 class="page-title">退费核对 · 三类退费分开计算</h2>
+    <p class="page-sub">伙食费 / 保教费 / 晚托互不混用；每笔金额可追溯原始考勤与请假段；更正显示差额并保留历史。虚构演示数据。</p>
+
+    <div class="panel">
+      <div style="display: flex; gap: 12px; align-items: center;">
+        <span>月份</span>
+        <el-select v-model="month" style="width: 130px;" @change="load">
+          <el-option v-for="m in months" :key="m" :value="m" :label="m" />
+        </el-select>
+        <el-alert v-if="data?.attendance_pending" type="warning" :closable="false" style="flex: 1;"
+          :title="`考勤未确认（${data.pending_dates.join('、')}），白天考勤相关费用（伙食费/保教费）等待确认`" />
+      </div>
+    </div>
+
+    <div class="panel" v-if="data">
+      <el-tabs v-model="tab">
+        <el-tab-pane label="伙食费退费（08）" name="meal">
+          <el-table :data="data.meal.rows" size="small" border>
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column prop="segment_code" label="请假段" width="90" />
+            <el-table-column label="核定请假日期" min-width="280">
+              <template #default="{ row }">{{ row.dates.join("、") }}</template>
+            </el-table-column>
+            <el-table-column prop="days" label="天数" width="60" />
+            <el-table-column label="日单价" width="90">
+              <template #default="{ row }">￥{{ fmtCents(row.rate_cents) }}</template>
+            </el-table-column>
+            <el-table-column label="金额" width="100">
+              <template #default="{ row }">
+                <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div style="margin-top: 10px; text-align: right;">
+            合计 <b>{{ data.meal.total_days }}</b> 天 × ￥{{ fmtCents(data.config.meal_rate_cents) }} ·
+            <span class="money" style="font-size: 16px;">￥{{ fmtCents(data.meal.total_cents) }}</span>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="保教费退费（06）" name="care">
+          <el-alert v-if="data.tier_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
+            title="财务表与通用试算存在冲突，金额待核，不允许据此确定最终退费" />
+          <el-table :data="data.care.rows" size="small" border>
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column label="整天不在园工作日" min-width="260">
+              <template #default="{ row }">{{ row.absent_dates.join("、") || "无" }}</template>
+            </el-table-column>
+            <el-table-column prop="days" label="天数" width="60" />
+            <el-table-column label="档位" width="150">
+              <template #default="{ row }">
+                <span v-if="!row.matched">不足 10 天 · 不退</span>
+                <span v-else-if="row.min_days === data.config.workdays">全月 · 100%</span>
+                <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="金额（基数 ￥{{ fmtCents(data.config.care_base_cents) }}）" width="150">
+              <template #default="{ row }">
+                <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div style="margin-top: 10px; text-align: right;">
+            合计 <span class="money" style="font-size: 16px;">￥{{ fmtCents(data.care.total_cents) }}</span>
+            <span class="muted" style="margin-left: 8px;">{{ data.config.rule_version }}</span>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="晚托退费（09）" name="afterschool">
+          <el-alert v-if="data.afterschool.cannot_compute" type="error" :closable="false"
+            title="当月工作日数为 0，晚托退费不能计算" />
+          <el-table :data="data.afterschool.rows" size="small" border>
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column label="参加/缴费" width="110">
+              <template #default="{ row }">
+                {{ row.enrolled ? (row.paid ? "已报名已缴费" : "已报名未缴费") : "未参加晚托" }}
+              </template>
+            </el-table-column>
+            <el-table-column label="核定状态" width="120">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.status === 'assessed' || row.status === 'zero_confirmed' ? 'success' : 'info'" effect="plain">
+                  {{ statusLabel(row.status, row.count) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="晚托请假次数" width="110">
+              <template #default="{ row }">{{ row.count ?? "—" }}</template>
+            </el-table-column>
+            <el-table-column label="退费（￥{{ fmtCents(data.config.afterschool_fee_cents) }} × 次数 ÷ {{ data.config.workdays }} 工作日）" min-width="260">
+              <template #default="{ row }">
+                <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="110">
+              <template #default="{ row }">
+                <el-button v-if="row.paid" size="small" type="primary" plain @click="openAssess(row)">
+                  {{ row.status === "paid_unassessed" ? "核定" : "改核定" }}
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div style="margin-top: 10px; text-align: right;">
+            合计 <span class="money" style="font-size: 16px;">￥{{ fmtCents(data.afterschool.total_cents) }}</span>
+            <span class="muted" style="margin-left: 8px;">每人每月最后一步四舍五入到分后汇总</span>
+          </div>
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
+    <div class="panel" v-if="data">
+      <h3 style="margin-top: 0;">退费更正流水（调整前后金额与追溯）</h3>
+      <el-table :data="data.adjustments" size="small" border>
+        <el-table-column prop="created_at" label="时间" width="150" />
+        <el-table-column label="类别" width="100">
+          <template #default="{ row }">{{ CATEGORY_LABEL[row.category] ?? row.category }}</template>
+        </el-table-column>
+        <el-table-column prop="child_name" label="幼儿" width="90" />
+        <el-table-column label="调整前" width="90">
+          <template #default="{ row }">￥{{ fmtCents(row.before_cents) }}</template>
+        </el-table-column>
+        <el-table-column label="调整后" width="90">
+          <template #default="{ row }">￥{{ fmtCents(row.after_cents) }}</template>
+        </el-table-column>
+        <el-table-column label="差额" width="90">
+          <template #default="{ row }">
+            <span :style="{ color: row.diff_cents >= 0 ? '#c96f5e' : '#7fa86c' }">
+              {{ row.diff_cents >= 0 ? "+" : "" }}￥{{ fmtCents(row.diff_cents) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reason" label="原因" min-width="140" />
+        <el-table-column prop="detail" label="说明" min-width="160" />
+      </el-table>
+    </div>
+
+    <el-dialog v-model="assessVisible" title="晚托请假次数核定" width="420px">
+      <p style="margin-top: 0;">{{ assessTarget?.child_name }} · {{ month }}</p>
+      <el-form label-width="110px">
+        <el-form-item label="核定次数">
+          <el-input-number v-model="assessForm.count" :min="0" :max="31" />
+        </el-form-item>
+        <el-form-item label="确认零次">
+          <el-switch v-model="assessForm.zero_confirmed" />
+        </el-form-item>
+        <el-form-item label="备注"><el-input v-model="assessForm.note" /></el-form-item>
+      </el-form>
+      <el-alert type="info" :closable="false"
+        title="晚托次数由老师单独核定，白天考勤更正不会自动修改该值。" />
+      <template #footer>
+        <el-button @click="assessVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitAssess">保存核定</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { ElMessage } from "element-plus";
+import { get, post } from "../api/client";
+import type { AfterschoolRow, RefundData } from "../types";
+import { AFTERSCHOOL_STATUS_LABEL, CATEGORY_LABEL, fmtCents } from "../types";
+
+const data = ref<RefundData | null>(null);
+const tab = ref("meal");
+const month = ref("2026-09");
+const months = computed(() => store.meta?.months ?? [month.value]);
+const assessVisible = ref(false);
+const assessTarget = ref<AfterschoolRow | null>(null);
+const assessForm = ref({ count: 0, zero_confirmed: false, note: "" });
+
+import { store } from "../store";
+
+function statusLabel(status: string, count: number | null): string {
+  if (status === "assessed") return `已核定 ${count ?? 0} 次`;
+  return AFTERSCHOOL_STATUS_LABEL[status] ?? status;
+}
+
+async function load(): Promise<void> {
+  data.value = await get<RefundData>(`/refunds?month=${month.value}`);
+}
+
+function openAssess(row: AfterschoolRow): void {
+  assessTarget.value = row;
+  assessForm.value = { count: row.count ?? 0, zero_confirmed: row.status === "zero_confirmed", note: "" };
+  assessVisible.value = true;
+}
+
+async function submitAssess(): Promise<void> {
+  if (!assessTarget.value) return;
+  try {
+    await post("/afterschool/assess", {
+      child_id: assessTarget.value.child_id,
+      month: month.value,
+      count: assessForm.value.count,
+      zero_confirmed: assessForm.value.zero_confirmed,
+      note: assessForm.value.note,
+    });
+    ElMessage.success("晚托核定已更新，退费流水已记录");
+    assessVisible.value = false;
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+onMounted(() => {
+  void load();
+});
+</script>

@@ -1,0 +1,237 @@
+<template>
+  <div>
+    <h2 class="page-title">病缺追踪 · 因病缺勤自动生成跟进</h2>
+    <p class="page-sub">确认病缺后自动建立登记行，无需重复录入姓名班级；未接通不虚构信息；病缺详情不出现在首页、财务页与请假条。虚构演示数据。</p>
+
+    <div class="panel">
+      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+        <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
+          start-placeholder="开始日期" end-placeholder="结束日期" style="width: 260px;" @change="load" />
+        <el-button @click="setMonth">本月（演示月）</el-button>
+        <el-button @click="printVisible = true; loadPrint()" :disabled="!rows.length">打印预览（A4 横向）</el-button>
+      </div>
+      <div class="stat-row" style="margin-top: 12px;" v-if="stats">
+        <StatCard label="病缺幼儿" :value="stats.children" />
+        <StatCard label="缺勤人日" :value="stats.person_days" />
+        <StatCard label="半天时段" :value="stats.half_sessions" />
+        <StatCard label="待联系家长" :value="stats.pending_contact_count" tone="warn"
+          :note="stats.pending_contact_children.map(c => c.child_name).join('、') || '均已联系'" />
+      </div>
+    </div>
+
+    <div class="panel">
+      <el-table :data="rows" size="small" border>
+        <el-table-column prop="date" label="B 日期" width="100" />
+        <el-table-column prop="class_name" label="C 班级" width="90" />
+        <el-table-column prop="child_name" label="D 幼儿姓名" width="95" />
+        <el-table-column prop="gender" label="E 性别" width="55" />
+        <el-table-column prop="reason" label="F 缺勤原因" min-width="130" />
+        <el-table-column label="G 是否就医" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.medical_status === 'unknown' ? 'warning' : 'info'" effect="plain">
+              {{ row.medical_display }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="current_condition" label="H 目前状况" min-width="130" />
+        <el-table-column prop="parent_name" label="I 家长姓名" width="110" />
+        <el-table-column prop="caller_teacher" label="J 电访老师" width="90" />
+        <el-table-column prop="remark" label="K 备注" min-width="100" />
+        <el-table-column label="跟进状态" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status === 'returned' ? 'success' : 'warning'" effect="plain">
+              {{ row.status === "returned" ? "已返园" : "跟进中" }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="260" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" plain @click="openContact(row)">
+              {{ row.contact_count ? "再次联系" : "联系家长" }}
+            </el-button>
+            <el-button size="small" @click="viewHistory(row)">联系记录</el-button>
+            <el-button size="small" type="success" plain :disabled="row.status === 'returned'"
+              @click="confirmReturn(row)">返园</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <p class="table-note">同一幼儿同一天只生成一行；连续病缺归为同一事件；同日多次联系保留全部经过。</p>
+    </div>
+
+    <el-dialog v-model="contactVisible" title="登记家长联系" width="480px">
+      <p style="margin-top: 0;">{{ contactTarget?.child_name }} · {{ contactTarget?.date }} · 第 {{ (contactTarget?.contact_count ?? 0) + 1 }} 次联系</p>
+      <el-form label-width="110px">
+        <el-form-item label="联系结果">
+          <el-radio-group v-model="contactForm.outcome">
+            <el-radio value="connected">已接通</el-radio>
+            <el-radio value="not_connected">未接通</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="接听家长姓名" v-if="contactForm.outcome === 'connected'">
+          <el-input v-model="contactForm.parent_name" placeholder="填写实际接听人姓名（不能用“爸爸/妈妈”）" />
+        </el-form-item>
+        <el-form-item label="是否就医" v-if="contactForm.outcome === 'connected'">
+          <el-radio-group v-model="contactForm.medical_status">
+            <el-radio value="">未知（待核）</el-radio>
+            <el-radio value="yes">已就医</el-radio>
+            <el-radio value="no">未就医</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="目前状况/反馈" v-if="contactForm.outcome === 'connected'">
+          <el-input v-model="contactForm.condition" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="下次跟进提醒" v-if="contactForm.outcome === 'connected'">
+          <el-date-picker v-model="contactForm.next_reminder" value-format="YYYY-MM-DD" style="width: 160px;" />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="contactForm.note" />
+        </el-form-item>
+      </el-form>
+      <el-alert v-if="contactForm.outcome === 'not_connected'" type="info" :closable="false"
+        title="未接通时不能填写家长姓名、就医情况或目前状况" />
+      <template #footer>
+        <el-button @click="contactVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitContact">保存联系记录</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="historyVisible" title="联系记录（保留全部经过）" width="560px">
+      <el-table :data="historyRows" size="small">
+        <el-table-column prop="occurred_at" label="时间" width="150" />
+        <el-table-column label="结果" width="80">
+          <template #default="{ row }">{{ row.outcome === "connected" ? "已接通" : "未接通" }}</template>
+        </el-table-column>
+        <el-table-column prop="teacher" label="老师" width="80" />
+        <el-table-column prop="parent_name" label="家长" width="120" />
+        <el-table-column prop="feedback" label="反馈" min-width="150" />
+      </el-table>
+    </el-dialog>
+
+    <el-dialog v-model="printVisible" title="因病缺勤追踪登记表（11 号 · A4 横向）" width="90%" top="4vh">
+      <div class="print-area" v-if="printRows.length">
+        <div class="a4-page a4-landscape">
+          <div class="print-doc-title">因病缺勤追踪登记表</div>
+          <div class="print-meta">
+            <span>班级：{{ printRows[0]?.class_name }}</span>
+            <span>{{ range?.[0] }} ~ {{ range?.[1] }}</span>
+            <span>虚构演示数据</span>
+          </div>
+          <table class="sickness-print-table">
+            <thead>
+              <tr>
+                <th>B 日期</th><th>C 班级</th><th>D 幼儿姓名</th><th>E 性别</th>
+                <th>F 缺勤原因</th><th>G 是否就医</th><th>H 目前状况</th>
+                <th>I 家长姓名</th><th>J 电访老师</th><th>K 备注</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in printRows" :key="r.id">
+                <td>{{ r.date }}</td>
+                <td>{{ r.class_name }}</td>
+                <td>{{ r.child_name }}</td>
+                <td>{{ r.gender }}</td>
+                <td>{{ r.reason }}</td>
+                <td>{{ r.medical_status === "unknown" ? "" : r.medical_display }}</td>
+                <td>{{ r.current_condition }}</td>
+                <td>{{ r.parent_name }}</td>
+                <td>{{ r.caller_teacher }}</td>
+                <td>{{ r.remark }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="muted" style="margin-top: 8px;">是否就医未知时打印留空（待核）；电访记录更正不影响考勤、请假条、月报与退费。</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="printVisible = false">取消（不标记）</el-button>
+        <el-button type="primary" @click="printArea(true)">打印 / 另存为 PDF</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { get, post } from "../api/client";
+import type { ContactLogRow, SicknessList, SicknessRow } from "../types";
+import StatCard from "../components/StatCard.vue";
+import { printArea } from "../utils/print";
+import { store } from "../store";
+
+const rows = ref<SicknessRow[]>([]);
+const stats = ref<SicknessList["stats"] | null>(null);
+const range = ref<[string, string]>(["2026-09-01", "2026-09-30"]);
+const contactVisible = ref(false);
+const contactTarget = ref<SicknessRow | null>(null);
+const historyVisible = ref(false);
+const historyRows = ref<ContactLogRow[]>([]);
+const printVisible = ref(false);
+const printRows = ref<SicknessRow[]>([]);
+
+const contactForm = ref({
+  outcome: "connected" as "connected" | "not_connected",
+  teacher: "林老师", parent_name: "", medical_status: "", condition: "",
+  next_reminder: "", note: "",
+});
+
+async function load(): Promise<void> {
+  if (!range.value?.[0]) return;
+  const data = await get<SicknessList>(
+    `/sickness?date_from=${range.value[0]}&date_to=${range.value[1]}`,
+  );
+  rows.value = data.rows;
+  stats.value = data.stats;
+}
+
+function setMonth(): void {
+  const focus = store.meta?.demo_focus_date ?? "2026-09-25";
+  range.value = [`${focus.slice(0, 7)}-01`, `${focus.slice(0, 7)}-31`];
+  void load();
+}
+
+function openContact(row: SicknessRow): void {
+  contactTarget.value = row;
+  contactForm.value = {
+    outcome: "connected", teacher: store.meta?.teacher_name || "林老师",
+    parent_name: "", medical_status: "", condition: "", next_reminder: "", note: "",
+  };
+  contactVisible.value = true;
+}
+
+async function submitContact(): Promise<void> {
+  if (!contactTarget.value) return;
+  try {
+    await post(`/sickness/${contactTarget.value.id}/contact`, contactForm.value);
+    ElMessage.success("联系记录已保存");
+    contactVisible.value = false;
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+async function viewHistory(row: SicknessRow): Promise<void> {
+  const data = await get<{ rows: ContactLogRow[] }>(`/sickness/${row.id}/contacts`);
+  historyRows.value = data.rows;
+  historyVisible.value = true;
+}
+
+async function confirmReturn(row: SicknessRow): Promise<void> {
+  await ElMessageBox.confirm(
+    `确认 ${row.child_name} 已实际返园？确认后结束该病缺事件的跟进。`,
+    "返园确认", { type: "warning", confirmButtonText: "确认返园", cancelButtonText: "取消" },
+  );
+  await post(`/sickness/event/${row.event_id}/return`);
+  ElMessage.success("已确认返园，跟进结束");
+  await load();
+}
+
+async function loadPrint(): Promise<void> {
+  printRows.value = rows.value;
+}
+
+onMounted(() => {
+  void load();
+});
+</script>

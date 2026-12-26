@@ -1,0 +1,217 @@
+/* ── 幼见明天 · 主题样式（低饱和度绿 + 米白 + 自然暖色） ── */
+:root {
+  --el-color-primary: #6a9a7b;
+  --el-color-primary-light-3: #93b8a1;
+  --el-color-primary-light-5: #b3cfbd;
+  --el-color-primary-light-7: #d5e8dc;
+  --el-color-primary-light-8: #e4f0e8;
+  --el-color-primary-light-9: #f0f7f3;
+  --el-color-primary-dark-2: #547a61;
+  --el-color-success: #7fa86c;
+  --el-color-warning: #d99a5b;
+  --el-color-danger: #c96f5e;
+  --el-border-radius-base: 8px;
+  --yjm-bg: #faf7f0;
+  --yjm-panel: #ffffff;
+  --yjm-border: #e8e2d6;
+  --yjm-text: #3d4a42;
+  --yjm-sub: #7b8a80;
+  --yjm-accent: #d99a5b;
+  --yjm-ink: #2f3a34;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--yjm-bg);
+  color: var(--yjm-text);
+  font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+.app-shell { min-height: 100vh; }
+
+.app-aside {
+  background: linear-gradient(180deg, #35543f 0%, #2c4636 100%);
+  display: flex;
+  flex-direction: column;
+}
+
+.brand { padding: 20px 18px 14px; color: #fff; }
+.brand-name { font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+.brand-sub { margin-top: 4px; font-size: 12px; color: #cfe0d4; }
+
+.app-menu {
+  flex: 1;
+  border-right: none;
+  background: transparent;
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: #d5e4d9;
+  --el-menu-hover-bg-color: rgba(255, 255, 255, 0.08);
+  --el-menu-active-color: #fff;
+}
+.app-menu .el-menu-item.is-active { background: rgba(255, 255, 255, 0.12); border-radius: 8px; }
+
+.aside-footer {
+  padding: 18px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #b7cec0;
+  text-align: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--yjm-panel);
+  border-bottom: 1px solid var(--yjm-border);
+  padding: 0 20px;
+}
+.header-info { display: flex; gap: 8px; align-items: center; }
+.chip {
+  background: #f2efe7;
+  border: 1px solid var(--yjm-border);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 12px;
+  color: var(--yjm-sub);
+}
+.chip-green { background: var(--el-color-primary-light-8); color: #4f7a5f; border-color: var(--el-color-primary-light-5); }
+
+.app-main { padding: 18px; }
+
+.page-title { font-size: 18px; font-weight: 600; margin: 0 0 14px; color: var(--yjm-ink); }
+.page-sub { font-size: 12px; color: var(--yjm-sub); margin: -10px 0 14px; }
+
+.panel {
+  background: var(--yjm-panel);
+  border: 1px solid var(--yjm-border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(63, 74, 68, 0.04);
+}
+
+.stat-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.stat-card {
+  background: var(--yjm-panel);
+  border: 1px solid var(--yjm-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  min-width: 128px;
+  flex: 1;
+}
+.stat-label { font-size: 12px; color: var(--yjm-sub); }
+.stat-value { font-size: 24px; font-weight: 700; margin-top: 4px; color: var(--yjm-ink); }
+.stat-value.warn { color: var(--el-color-warning); }
+.stat-value.danger { color: var(--el-color-danger); }
+.stat-note { font-size: 11px; color: var(--yjm-sub); margin-top: 2px; }
+
+.todo-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 10px; border-bottom: 1px dashed var(--yjm-border);
+  font-size: 13px;
+}
+.todo-item:last-child { border-bottom: none; }
+
+.quick-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.table-note { font-size: 12px; color: var(--yjm-sub); margin-top: 8px; }
+
+/* ── A4 打印版式 ── */
+.a4-page {
+  width: 210mm;
+  min-height: 297mm;
+  background: #fff;
+  margin: 0 auto 16px;
+  padding: 10mm 15mm;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  position: relative;
+}
+.a4-landscape {
+  width: 297mm;
+  min-height: 210mm;
+}
+.note-slot {
+  height: 92.3mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-bottom: 1px dashed #bbb;
+  padding: 0 8mm;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+.note-slot:last-child { border-bottom: none; }
+
+.note-title {
+  font-family: "SimSun", serif;
+  font-size: 22pt;
+  text-align: center;
+  letter-spacing: 8px;
+  margin-bottom: 4mm;
+}
+.note-body {
+  font-family: "SimSun", serif;
+  font-size: 15pt;
+  line-height: 2.1;
+}
+.note-sign {
+  font-family: "SimSun", serif;
+  font-size: 15pt;
+  text-align: right;
+  margin-top: 6mm;
+  line-height: 2;
+}
+
+.print-doc-title { text-align: center; font-weight: 700; margin-bottom: 8px; }
+.print-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--yjm-sub); margin-bottom: 8px; }
+
+/* ── 打印：仅输出 .print-area ── */
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area {
+    position: absolute;
+    left: 0; top: 0;
+    width: 100%;
+    margin: 0;
+  }
+  .print-area .a4-page { box-shadow: none; margin: 0 auto; page-break-after: always; }
+  .print-area .a4-page:last-child { page-break-after: auto; }
+}
+/* 横向打印（11 号表）：由 printArea 工具动态注入 @page 覆盖 */
+
+.demo-badge { margin-left: 8px; }
+
+/* 病缺登记表（A4 横向） */
+.sickness-print-table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
+.sickness-print-table th, .sickness-print-table td {
+  border: 1px solid #333;
+  padding: 5px 6px;
+  text-align: center;
+}
+.sickness-print-table th { background: #eef4ee; font-weight: 600; }
+
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.month-cell {
+  border: 1px solid var(--yjm-border);
+  border-radius: 8px;
+  padding: 6px;
+  min-height: 64px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 12px;
+}
+.month-cell.closed { background: #f4f2ec; color: var(--yjm-sub); cursor: default; }
+.month-cell.active { border-color: var(--el-color-primary); border-width: 2px; }
+.month-cell .d-code { font-weight: 700; }
+.month-cell .d-counts { margin-top: 4px; color: var(--yjm-sub); line-height: 1.6; }
+.month-cell.unconfirmed .d-code::after { content: " ·"; color: var(--el-color-warning); }
+
+.section-gap { margin-top: 14px; display: block; }
+.muted { color: var(--yjm-sub); font-size: 12px; }
+.money { font-variant-numeric: tabular-nums; font-weight: 600; }

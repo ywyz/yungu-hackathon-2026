@@ -1,0 +1,219 @@
+"""三类退费计算与月度汇总（伙食费 / 保教费 / 晚托）。"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.classroom import repositories as repo
+from app.classroom.models import RefundAdjustment
+from app.classroom.rules import refund_rules
+from app.classroom.rules.calendar_rules import (
+    fmt_date,
+    refundable_days,
+    working_days_in_range,
+)
+from app.classroom.rules.stats_rules import is_full_absent
+from app.classroom.services.errors import BizError
+
+
+def _month_tuple(month: str) -> tuple[int, int]:
+    y, m = month.split("-")
+    return int(y), int(m)
+
+
+def compute(db: Session, month: str) -> dict[str, Any]:
+    y, m = _month_tuple(month)
+    cfg = repo.finance.month_config(db, month)
+    if cfg is None:
+        raise BizError(f"缺少 {month} 的月度配置，请先在班级设置中添加")
+
+    classroom = repo.basic.get_classroom(db)
+    children = repo.basic.list_children(db)
+    child_by_id = {c.id: c for c in children}
+    workdays = repo.basic.month_workdays(db, y, m)
+    # 段工作日需用全局工作日计算，避免跨月段丢失真实首日
+    global_workdays = repo.basic.all_workdays(db)
+    confirmed_dates = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
+    records = repo.basic.records_for_month(db, y, m)
+    rec_map = {(r.child_id, r.date): r for r in records}
+    assessments = {a.child_id: a for a in repo.finance.assessments_for(db, month)}
+    adjustments = repo.finance.adjustments_for(db, month)
+    segments = repo.leaves.active_segments(db)
+
+    # 考勤未确认 → 白天考勤相关费用（伙食费/保教费）等待确认
+    unconfirmed_workdays = [d for d in workdays if d not in confirmed_dates]
+
+    # ── 伙食费：每段连续整天请假只扣除首日，半天不计 ──
+    meal_rows = []
+    for s in sorted(segments, key=lambda s: (child_by_id[s.child_id].code, s.start_date, s.id)):
+        if s.scope != "full":
+            continue
+        seg_days = working_days_in_range(global_workdays, s.start_date, s.end_date)
+        r_days = refundable_days(seg_days, (y, m))
+        if not r_days:
+            continue
+        child = child_by_id[s.child_id]
+        meal_rows.append({
+            "child_id": s.child_id,
+            "child_code": child.code,
+            "child_name": child.name,
+            "segment_code": s.code,
+            "leave_type": s.leave_type,
+            "reason": s.reason,
+            "dates": [fmt_date(d) for d in r_days],
+            "days": len(r_days),
+            "rate_cents": cfg.meal_rate_cents,
+            "amount_cents": refund_rules.meal_refund_cents(len(r_days), cfg.meal_rate_cents),
+        })
+    meal_total_days = sum(r["days"] for r in meal_rows)
+    meal_total = sum(r["amount_cents"] for r in meal_rows)
+
+    # ── 保教费：按本月实际整天不在园的工作日数分档 ──
+    tier_info = refund_rules.match_care_tier(0, cfg.care_tiers or [], cfg.workdays)
+    care_rows = []
+    for c in children:
+        absent_dates = [
+            d for d in workdays
+            if (r := rec_map.get((c.id, d))) is not None and is_full_absent(r.am_status, r.pm_status)
+        ]
+        days_count = len(absent_dates)
+        matched = refund_rules.match_care_tier(days_count, cfg.care_tiers or [], cfg.workdays)
+        amount = refund_rules.care_refund_cents(cfg.care_base_cents, matched["ratio"]) if matched["matched"] else 0
+        care_rows.append({
+            "child_id": c.id,
+            "child_code": c.code,
+            "child_name": c.name,
+            "absent_dates": [fmt_date(d) for d in absent_dates],
+            "days": days_count,
+            "ratio": matched["ratio"],
+            "matched": matched["matched"],
+            "min_days": matched["min_days"],
+            "amount_cents": amount,
+            "trace": {
+                "原始考勤": [fmt_date(d) for d in absent_dates],
+                "执行基数": cfg.care_base_cents,
+                "规则版本": cfg.rule_version,
+            },
+        })
+    care_total = sum(r["amount_cents"] for r in care_rows)
+
+    # ── 晚托：100 元 × 核定次数 ÷ 当月工作日数，每人四舍五入到分后汇总 ──
+    afterschool_rows = []
+    for c in children:
+        a = assessments.get(c.id)
+        if not c.afterschool_enrolled:
+            status, count = "not_enrolled", None
+        elif not c.afterschool_paid:
+            status, count = "enrolled_unpaid", None
+        elif a is None:
+            status, count = "paid_unassessed", None
+        elif a.zero_confirmed:
+            status, count = "zero_confirmed", 0
+        else:
+            status, count = "assessed", a.count
+        amount = (
+            refund_rules.afterschool_refund_cents(cfg.afterschool_fee_cents, count, cfg.workdays)
+            if count is not None else None
+        )
+        afterschool_rows.append({
+            "child_id": c.id,
+            "child_code": c.code,
+            "child_name": c.name,
+            "enrolled": c.afterschool_enrolled,
+            "paid": c.afterschool_paid,
+            "status": status,
+            "count": count,
+            "amount_cents": amount,
+            "trace": {
+                "月费用": cfg.afterschool_fee_cents,
+                "当月工作日": cfg.workdays,
+                "规则版本": cfg.rule_version,
+            },
+        })
+    afterschool_total = sum(r["amount_cents"] or 0 for r in afterschool_rows if r["amount_cents"] is not None)
+
+    child_summary: dict[int, dict[str, int | None]] = {}
+    for c in children:
+        child_summary[c.id] = {
+            "meal": 0, "care": 0, "afterschool": None,
+        }
+    for r in meal_rows:
+        child_summary[r["child_id"]]["meal"] += r["amount_cents"]
+    for r in care_rows:
+        child_summary[r["child_id"]]["care"] = r["amount_cents"]
+    for r in afterschool_rows:
+        child_summary[r["child_id"]]["afterschool"] = r["amount_cents"]
+
+    adjustment_rows = []
+    for adj in adjustments:
+        child = child_by_id.get(adj.child_id) if adj.child_id else None
+        adjustment_rows.append({
+            "id": adj.id,
+            "category": adj.category,
+            "child_code": child.code if child else "",
+            "child_name": child.name if child else "全班",
+            "month": adj.month,
+            "before_cents": adj.before_cents,
+            "after_cents": adj.after_cents,
+            "diff_cents": adj.after_cents - adj.before_cents,
+            "reason": adj.reason,
+            "detail": adj.detail,
+            "created_at": adj.created_at.isoformat(sep=" ", timespec="seconds") if adj.created_at else "",
+        })
+
+    return {
+        "month": month,
+        "class_name": classroom.name if classroom else "",
+        "teacher_name": classroom.teacher_name if classroom else "",
+        "config": {
+            "meal_rate_cents": cfg.meal_rate_cents,
+            "workdays": cfg.workdays,
+            "care_base_cents": cfg.care_base_cents,
+            "afterschool_fee_cents": cfg.afterschool_fee_cents,
+            "care_tiers": cfg.care_tiers or [],
+            "rule_version": cfg.rule_version,
+            "calendar_workdays": len(workdays),
+        },
+        "attendance_pending": bool(unconfirmed_workdays),
+        "pending_dates": [fmt_date(d) for d in unconfirmed_workdays],
+        "tier_conflict": tier_info["conflict"],
+        "tier_conflicts": tier_info["conflicts"],
+        "meal": {"rows": meal_rows, "total_days": meal_total_days, "total_cents": meal_total},
+        "care": {"rows": care_rows, "total_cents": care_total},
+        "afterschool": {
+            "rows": afterschool_rows,
+            "total_cents": afterschool_total,
+            "cannot_compute": cfg.workdays <= 0,
+        },
+        "adjustments": adjustment_rows,
+        "child_summary": child_summary,
+    }
+
+
+def child_amounts(db: Session, month: str) -> dict[int, dict[str, int | None]]:
+    data = compute(db, month)
+    return data["child_summary"]
+
+
+def log_refund_diffs(db: Session, month: str, before: dict, after: dict,
+                     reason: str, detail: str = "") -> None:
+    """记录退费更正流水：调整前后金额、差额与原因（已办理退费不被覆盖）。"""
+    for child_id, after_vals in after.items():
+        before_vals = before.get(child_id, {})
+        for cat in ("meal", "care", "afterschool"):
+            a = after_vals.get(cat)
+            if a is None:
+                continue
+            b = before_vals.get(cat) or 0
+            if a != b:
+                db.add(RefundAdjustment(
+                    category=cat, child_id=child_id, month=month,
+                    before_cents=int(b), after_cents=int(a),
+                    reason=reason, detail=detail,
+                ))
+
+
+def months_with_data(db: Session) -> list[str]:
+    return [c.month for c in repo.finance.month_configs(db)]

@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# 数据库（演示库本地生成，不入库）
+**/backend/data/
+*.db
+
+# 前端
+node_modules/
+**/frontend/dist/
+
+# 环境与系统
+.env
+.DS_Store
+Thumbs.db

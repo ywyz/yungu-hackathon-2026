@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.classroom import repositories as repo
+from app.classroom.db import get_db
+from app.classroom.rules import calendar_rules as cal
+from app.classroom.schemas.requests import ChildIn
+from app.classroom.services import attendance_service, overview_service
+from app.classroom.services.errors import BizError
+
+router = APIRouter(tags=["meta"])
+
+
+def _teacher(db: Session) -> str:
+    classroom = repo.basic.get_classroom(db)
+    return classroom.teacher_name if classroom else ""
+
+
+@router.get("/meta")
+def meta(db: Session = Depends(get_db)):
+    classroom = repo.basic.get_classroom(db)
+    if classroom is None:
+        raise BizError("尚未初始化演示数据")
+    return {
+        "class_name": classroom.name,
+        "teacher_name": classroom.teacher_name,
+        "semester": classroom.semester,
+        "school_year": classroom.school_year,
+        "demo_focus_date": classroom.demo_focus_date,
+        "months": attendance_service.available_months(db),
+        "demo_notice": "虚构演示数据",
+    }
+
+
+@router.get("/overview")
+def overview(date: str | None = None, db: Session = Depends(get_db)):
+    from app.classroom.services import demo_service
+    d = cal.parse_date(date) if date else demo_service.focus_date(db)
+    return overview_service.overview(db, d)
+
+
+@router.get("/children")
+def children(db: Session = Depends(get_db)):
+    classroom = repo.basic.get_classroom(db)
+    name = classroom.name if classroom else ""
+    rows = []
+    for c in repo.basic.list_children(db, active_only=False):
+        rows.append({
+            "id": c.id, "code": c.code, "name": c.name, "gender": c.gender,
+            "birth_date": cal.fmt_date(c.birth_date) if c.birth_date else "",
+            "class_name": name,
+            "enroll_date": cal.fmt_date(c.enroll_date) if c.enroll_date else "",
+            "status": c.status,
+            "guardian_name": c.guardian_name, "guardian_phone_alias": c.guardian_phone_alias,
+            "payer_name": c.payer_name, "cardholder_alias": c.cardholder_alias,
+            "payment_status": c.payment_status,
+            "afterschool_enrolled": c.afterschool_enrolled, "afterschool_paid": c.afterschool_paid,
+            "insurance_status": c.insurance_status,
+            "refund_account_verified": c.refund_account_verified,
+            "note": c.note,
+        })
+    return {"rows": rows}
+
+
+@router.post("/children")
+def create_child(payload: ChildIn, db: Session = Depends(get_db)):
+    from app.classroom.models import Child
+    classroom = repo.basic.get_classroom(db)
+    code = payload.code.strip()
+    if not code:
+        existing = repo.basic.list_children(db, active_only=False)
+        code = f"K{len(existing) + 1:02d}"
+    if repo.basic.get_child_by_code(db, code):
+        raise BizError(f"幼儿编号 {code} 已存在（编号是唯一标识，同名幼儿需使用不同编号）")
+    child = Child(
+        code=code, name=payload.name, gender=payload.gender,
+        birth_date=cal.parse_date(payload.birth_date) if payload.birth_date else None,
+        classroom_id=classroom.id if classroom else 1,
+        enroll_date=cal.parse_date(payload.enroll_date) if payload.enroll_date else None,
+        status=payload.status, guardian_name=payload.guardian_name,
+        guardian_phone_alias=payload.guardian_phone_alias, payer_name=payload.payer_name,
+        cardholder_alias=payload.cardholder_alias, payment_status=payload.payment_status,
+        afterschool_enrolled=payload.afterschool_enrolled, afterschool_paid=payload.afterschool_paid,
+        insurance_status=payload.insurance_status,
+        refund_account_verified=payload.refund_account_verified, note=payload.note,
+    )
+    db.add(child)
+    db.flush()
+    return {"ok": True, "id": child.id, "code": child.code}
+
+
+@router.put("/children/{child_id}")
+def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db)):
+    child = repo.basic.get_child(db, child_id)
+    if child is None:
+        raise BizError("幼儿不存在")
+    if payload.code and payload.code != child.code:
+        if repo.basic.get_child_by_code(db, payload.code):
+            raise BizError(f"幼儿编号 {payload.code} 已存在")
+        child.code = payload.code
+    child.name = payload.name
+    child.gender = payload.gender
+    child.birth_date = cal.parse_date(payload.birth_date) if payload.birth_date else None
+    child.enroll_date = cal.parse_date(payload.enroll_date) if payload.enroll_date else None
+    child.status = payload.status
+    child.guardian_name = payload.guardian_name
+    child.guardian_phone_alias = payload.guardian_phone_alias
+    child.payer_name = payload.payer_name
+    child.cardholder_alias = payload.cardholder_alias
+    child.payment_status = payload.payment_status
+    child.afterschool_enrolled = payload.afterschool_enrolled
+    child.afterschool_paid = payload.afterschool_paid
+    child.insurance_status = payload.insurance_status
+    child.refund_account_verified = payload.refund_account_verified
+    child.note = payload.note
+    db.flush()
+    return {"ok": True}

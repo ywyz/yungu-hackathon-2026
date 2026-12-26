@@ -1,0 +1,163 @@
+"""每日考勤服务：例外登记、一次确认其余幼儿出勤、月度视图。"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.classroom import repositories as repo
+from app.classroom.models import AttendanceRecord, DayConfirmation
+from app.classroom.rules import calendar_rules as cal
+from app.classroom.rules.stats_rules import classify_child_day, has_sick
+from app.classroom.services import leave_service
+from app.classroom.services.errors import BizError
+
+
+def day_view(db: Session, d: date) -> dict:
+    classroom = repo.basic.get_classroom(db)
+    workdays = repo.basic.all_workdays(db)
+    cal_day = next((cd for cd in repo.basic.month_calendar_days(db, d.year, d.month) if cd.date == d), None)
+    confirmation = repo.basic.get_day_confirmation(db, d)
+    confirmed = confirmation is not None
+    recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
+    children = repo.basic.list_children(db)
+
+    counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
+    rows = []
+    for c in children:
+        r = recs.get(c.id)
+        am, pm = (r.am_status, r.pm_status) if r else (None, None)
+        category = classify_child_day(am, pm, confirmed)
+        sick = has_sick(am, pm)
+        counts["expected"] += 1
+        counts[category] += 1
+        if sick:
+            counts["sick"] += 1
+        rows.append({
+            "child_id": c.id, "child_code": c.code, "child_name": c.name, "gender": c.gender,
+            "am": am, "pm": pm, "category": category, "sick": sick,
+        })
+
+    return {
+        "date": cal.fmt_date(d),
+        "day_code": cal_day.day_code if cal_day else "",
+        "is_workday": d in workdays,
+        "confirmed": confirmed,
+        "confirmed_by": confirmation.confirmed_by if confirmation else "",
+        "confirmed_at": confirmation.confirmed_at.isoformat(sep=" ", timespec="seconds") if confirmation else "",
+        "class_name": classroom.name if classroom else "",
+        "rows": rows,
+        "counts": counts,
+        "pending_children": [r["child_name"] for r in rows if r["category"] == "pending"],
+        "unconfirmed_count": counts["pending"],
+    }
+
+
+def register_exception(db: Session, payload: dict, operator: str) -> dict:
+    d = cal.parse_date(payload["date"])
+    if d not in repo.basic.all_workdays(db):
+        raise BizError(f"{cal.fmt_date(d)} 不是工作日，无需登记考勤")
+    child = repo.basic.get_child(db, payload["child_id"])
+    if child is None:
+        raise BizError("幼儿不存在")
+    if child.status != "active":
+        raise BizError("该幼儿当前不在园")
+    scope = payload.get("scope", "full")
+    if scope not in ("full", "am", "pm"):
+        raise BizError("考勤时段不合法")
+    leave_type = payload.get("leave_type")
+    if leave_type not in ("sick", "personal", "other"):
+        raise BizError("缺勤类型不合法，待确认请使用「确认其余幼儿出勤」")
+    seg = leave_service.upsert_leave(
+        db, child, d, d, scope, leave_type,
+        payload.get("reason", ""), payload.get("receiver", ""), operator,
+    )
+    db.flush()
+    return {"segment_code": seg.code, "day": day_view(db, d)}
+
+
+def confirm_rest(db: Session, d: date, operator: str) -> dict:
+    if d not in repo.basic.all_workdays(db):
+        raise BizError(f"{cal.fmt_date(d)} 不是工作日")
+    if repo.basic.get_day_confirmation(db, d) is not None:
+        # 重复点击不产生重复记录
+        return {"day": day_view(db, d), "already_confirmed": True}
+    children = repo.basic.list_children(db)
+    recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
+    for c in children:
+        if c.id not in recs:
+            db.add(AttendanceRecord(child_id=c.id, date=d, am_status="present", pm_status="present"))
+    db.add(DayConfirmation(date=d, confirmed_at=datetime.now(), confirmed_by=operator))
+    db.flush()
+    return {"day": day_view(db, d), "already_confirmed": False}
+
+
+def month_view(db: Session, month: str) -> dict:
+    y, m = (int(x) for x in month.split("-"))
+    cal_days = repo.basic.month_calendar_days(db, y, m)
+    confirmed_dates = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
+    records = repo.basic.records_for_month(db, y, m)
+    rec_map = {(r.child_id, r.date): r for r in records}
+    children = repo.basic.list_children(db)
+    days = []
+    for cd in cal_days:
+        d = cd.date
+        if not cd.is_workday:
+            days.append({"date": cal.fmt_date(d), "is_workday": False, "day_code": "", "note": cd.note,
+                         "counts": None, "confirmed": False})
+            continue
+        confirmed = d in confirmed_dates
+        counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
+        for c in children:
+            r = rec_map.get((c.id, d))
+            am, pm = (r.am_status, r.pm_status) if r else (None, None)
+            category = classify_child_day(am, pm, confirmed)
+            counts["expected"] += 1
+            counts[category] += 1
+            if has_sick(am, pm):
+                counts["sick"] += 1
+        days.append({"date": cal.fmt_date(d), "is_workday": True, "day_code": cd.day_code,
+                     "note": cd.note, "counts": counts, "confirmed": confirmed})
+    return {"month": month, "days": days}
+
+
+def child_month_detail(db: Session, child_id: int, month: str) -> dict:
+    child = repo.basic.get_child(db, child_id)
+    if child is None:
+        raise BizError("幼儿不存在")
+    y, m = (int(x) for x in month.split("-"))
+    workdays = repo.basic.month_workdays(db, y, m)
+    confirmed_dates = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
+    recs = {(r.date): r for r in repo.basic.records_for_month(db, y, m) if r.child_id == child_id}
+    rows = []
+    present_days = absent_days = 0
+    for d in workdays:
+        r = recs.get(d)
+        am, pm = (r.am_status, r.pm_status) if r else (None, None)
+        category = classify_child_day(am, pm, d in confirmed_dates)
+        if category == "full_present":
+            present_days += 1
+        elif category == "full_absent":
+            absent_days += 1
+        rows.append({"date": cal.fmt_date(d), "am": am, "pm": pm, "category": category})
+    segments = [leave_service.segment_view(db, s, month)
+                for s in repo.leaves.active_segments(db, child_id)
+                if any(d.year == y and d.month == m
+                       for d in cal.working_days_in_range(repo.basic.all_workdays(db), s.start_date, s.end_date))]
+    return {
+        "child": {"id": child.id, "code": child.code, "name": child.name, "gender": child.gender},
+        "month": month,
+        "rows": rows,
+        "present_days": present_days,
+        "absent_days": absent_days,
+        "segments": segments,
+    }
+
+
+def available_months(db: Session) -> list[str]:
+    months = set()
+    for cd in repo.basic.all_workdays(db):
+        months.add(cd.strftime("%Y-%m"))
+    for c in repo.finance.month_configs(db):
+        months.add(c.month)
+    return sorted(months)

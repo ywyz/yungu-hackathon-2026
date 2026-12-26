@@ -1,0 +1,265 @@
+<template>
+  <div>
+    <h2 class="page-title">请假管理 · 连续请假、续假与请假条</h2>
+    <p class="page-sub">休息日不中断连续请假段；跨月仍属同一段；续假更新原段不另建。虚构演示数据。</p>
+
+    <div class="panel">
+      <el-button type="primary" @click="createVisible = true">新建请假</el-button>
+      <el-table :data="segments" style="width: 100%; margin-top: 12px;" size="small" border>
+        <el-table-column prop="code" label="段编号" width="90" />
+        <el-table-column prop="child_code" label="编号" width="60" />
+        <el-table-column prop="child_name" label="姓名" width="90" />
+        <el-table-column label="类型" width="70">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.leave_type === 'sick' ? 'danger' : 'info'" effect="plain">
+              {{ row.leave_type === "sick" ? "病假" : row.leave_type === "personal" ? "事假" : "其他" }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reason" label="原因" min-width="110" />
+        <el-table-column label="起止（日历）" min-width="200">
+          <template #default="{ row }">{{ row.start_date }} ~ {{ row.end_date }}</template>
+        </el-table-column>
+        <el-table-column prop="scope_label" label="时段" width="60" />
+        <el-table-column prop="working_days_count" label="工作日" width="70" />
+        <el-table-column prop="refundable_count" label="可计退天数" width="90" />
+        <el-table-column prop="receipt_date" label="收条日期" width="105" />
+        <el-table-column label="打印状态" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="printTag(row.print_status)" effect="plain">{{ printText(row.print_status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="content_version" label="版本" width="55" />
+        <el-table-column label="操作" width="230" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" plain @click="openNote(row)">请假条</el-button>
+            <el-button size="small" plain @click="openExtend(row)">续假</el-button>
+            <el-button size="small" :disabled="!row.active" @click="viewDetail(row)">明细</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <p class="table-note">「可计退天数」为扣除首日后的天数（伙食费口径）；半天段不计入。全表数据均可追溯原始考勤。</p>
+    </div>
+
+    <el-dialog v-model="createVisible" title="新建请假段" width="460px">
+      <el-form label-width="100px">
+        <el-form-item label="幼儿">
+          <el-select v-model="createForm.child_id" style="width: 200px;">
+            <el-option v-for="c in children" :key="c.id" :value="c.id"
+              :label="`${c.code} ${c.name}`" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="开始日期">
+          <el-date-picker v-model="createForm.start" value-format="YYYY-MM-DD" style="width: 180px;" />
+        </el-form-item>
+        <el-form-item label="结束日期">
+          <el-date-picker v-model="createForm.end" value-format="YYYY-MM-DD" style="width: 180px;" />
+        </el-form-item>
+        <el-form-item label="时段">
+          <el-radio-group v-model="createForm.scope">
+            <el-radio value="full">全天</el-radio>
+            <el-radio value="am">上午</el-radio>
+            <el-radio value="pm">下午</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="createForm.leave_type">
+            <el-radio value="sick">病假</el-radio>
+            <el-radio value="personal">事假</el-radio>
+            <el-radio value="other">其他</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="原因"><el-input v-model="createForm.reason" /></el-form-item>
+        <el-form-item label="收条老师"><el-input v-model="createForm.receiver" placeholder="默认班主任" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitCreate">保存请假段</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="extendVisible" title="续假（更新原请假段）" width="420px">
+      <p>幼儿：{{ extendTarget?.child_code }} {{ extendTarget?.child_name }}</p>
+      <p>当前区间：{{ extendTarget?.start_date }} ~ {{ extendTarget?.end_date }}（{{ extendTarget?.working_days_count }} 个工作日）</p>
+      <el-form label-width="100px">
+        <el-form-item label="新结束日期">
+          <el-date-picker v-model="extendForm.end_date" value-format="YYYY-MM-DD" style="width: 180px;" />
+        </el-form-item>
+      </el-form>
+      <el-alert v-if="extendTarget?.print_status === 'printed'" type="warning" :closable="false"
+        title="原假条已打印，续假后需重新打印；旧打印版本会保留。" />
+      <template #footer>
+        <el-button @click="extendVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitExtend">确认续假</el-button>
+      </template>
+    </el-dialog>
+
+    <el-drawer v-model="noteVisible" :title="`请假条 · ${noteTarget?.code}`" size="620px">
+      <div v-if="noteData">
+        <el-descriptions :column="3" size="small" border style="margin-bottom: 12px;">
+          <el-descriptions-item label="打印状态">{{ printText(noteData.print_status ?? "") }}</el-descriptions-item>
+          <el-descriptions-item label="内容版本">v{{ noteData.content_version }}</el-descriptions-item>
+          <el-descriptions-item label="落款日期">{{ noteData.sign_date }}</el-descriptions-item>
+        </el-descriptions>
+        <LeaveNotePreview :pages="[[noteData]]" />
+        <div class="quick-actions" style="margin-top: 12px;">
+          <el-button @click="printNote">打印预览（浏览器打印/另存 PDF）</el-button>
+          <el-button type="primary" @click="printConfirmVisible = true">确认打印成功</el-button>
+          <el-button v-if="noteData.print_history?.length" @click="showHistory">打印历史</el-button>
+        </div>
+        <p class="muted" style="margin-top: 8px;">预览与取消打印不会标记为已打印；打印失败时只需补打失败部分。</p>
+
+        <el-dialog v-model="printConfirmVisible" title="确认打印" width="380px" append-to-body>
+          <el-form label-width="110px">
+            <el-form-item label="打印页数">
+              <el-input-number v-model="printForm.pages" :min="1" :max="9" />
+            </el-form-item>
+            <el-form-item label="打印结果">
+              <el-radio-group v-model="printForm.result">
+                <el-radio value="success">打印成功</el-radio>
+                <el-radio value="failed">部分失败（需补打）</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="printConfirmVisible = false">取消</el-button>
+            <el-button type="primary" @click="submitPrint">确认</el-button>
+          </template>
+        </el-dialog>
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { get, post, put } from "../api/client";
+import type { ChildRow, NotePayload, PrintHistoryRow, SegmentView } from "../types";
+import LeaveNotePreview from "../components/LeaveNotePreview.vue";
+import { printArea } from "../utils/print";
+import { store } from "../store";
+
+const segments = ref<SegmentView[]>([]);
+const children = ref<ChildRow[]>([]);
+const createVisible = ref(false);
+const extendVisible = ref(false);
+const noteVisible = ref(false);
+const printConfirmVisible = ref(false);
+const extendTarget = ref<SegmentView | null>(null);
+const noteTarget = ref<SegmentView | null>(null);
+const noteData = ref<NotePayload | null>(null);
+
+const createForm = ref({
+  child_id: null as number | null, start: "", end: "", scope: "full" as "full" | "am" | "pm",
+  leave_type: "personal" as "sick" | "personal" | "other", reason: "", receiver: "",
+});
+const extendForm = ref({ end_date: "" });
+const printForm = ref({ pages: 1, result: "success" as "success" | "failed" });
+
+function printText(status: string): string {
+  return { unprinted: "未打印", printed: "已打印", reprint_needed: "需重打" }[status] ?? status;
+}
+
+function printTag(status: string): "success" | "warning" | "info" {
+  const map: Record<string, "success" | "warning" | "info"> = {
+    printed: "success", reprint_needed: "warning", unprinted: "info",
+  };
+  return map[status] ?? "info";
+}
+
+async function load(): Promise<void> {
+  const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
+  const [segData, childData] = await Promise.all([
+    get<{ rows: SegmentView[] }>(`/leaves?month=${month}`),
+    get<{ rows: ChildRow[] }>("/children"),
+  ]);
+  segments.value = segData.rows.filter((s) => s.active || s.merged_into);
+  children.value = childData.rows;
+}
+
+async function submitCreate(): Promise<void> {
+  if (!createForm.value.child_id) {
+    ElMessage.warning("请选择幼儿");
+    return;
+  }
+  try {
+    await post("/leaves", createForm.value);
+    ElMessage.success("请假段已建立（相邻段会自动合并）");
+    createVisible.value = false;
+    createForm.value = { child_id: null, start: "", end: "", scope: "full", leave_type: "personal", reason: "", receiver: "" };
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+function openExtend(row: SegmentView): void {
+  extendTarget.value = row;
+  extendForm.value = { end_date: row.end_date };
+  extendVisible.value = true;
+}
+
+async function submitExtend(): Promise<void> {
+  if (!extendTarget.value) return;
+  try {
+    const res = await post(`/leaves/${extendTarget.value.id}/extend`, extendForm.value);
+    const payload = res as { print_status?: string };
+    if (payload.print_status === "reprint_needed") {
+      ElMessage.warning("续假成功：原假条已打印，需要重新打印（旧版本已保留）");
+    } else {
+      ElMessage.success("续假成功");
+    }
+    extendVisible.value = false;
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+async function openNote(row: SegmentView): Promise<void> {
+  noteTarget.value = row;
+  noteData.value = await get<NotePayload>(`/leaves/${row.id}/note`);
+  noteVisible.value = true;
+}
+
+function printNote(): void {
+  printArea(false);
+}
+
+async function submitPrint(): Promise<void> {
+  if (!noteTarget.value || !noteData.value) return;
+  try {
+    await post(`/leaves/${noteTarget.value.id}/print`, printForm.value);
+    ElMessage.success(printForm.value.result === "success" ? "已记录打印成功" : "已记录部分失败，可补打");
+    printConfirmVisible.value = false;
+    noteData.value = await get<NotePayload>(`/leaves/${noteTarget.value.id}/note`);
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+async function showHistory(): Promise<void> {
+  const rows: PrintHistoryRow[] = noteData.value?.print_history ?? [];
+  const lines = rows.map(
+    (r) => `${r.printed_at} · ${r.printed_by} · 第 ${r.pages} 页 · ${r.result === "success" ? "成功" : "部分失败"} · 内容 v${r.content_version}`,
+  );
+  await ElMessageBox.alert(lines.join("<br/>") || "无打印记录", "打印历史（旧版本保留）", {
+    dangerouslyUseHTMLString: true,
+  });
+}
+
+async function viewDetail(row: SegmentView): Promise<void> {
+  const detail = await get<NotePayload>(`/leaves/${row.id}/note`);
+  await ElMessageBox.alert(
+    `工作日：${row.working_days.length} 天<br/>${row.working_days.join("、")}<br/><br/>可计退日期：${row.refundable_days.join("、") || "无"}<br/>收条日期：${detail.sign_date}`,
+    `请假段明细 · ${row.code}`,
+    { dangerouslyUseHTMLString: true },
+  );
+}
+
+onMounted(() => {
+  void load();
+});
+</script>

@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.classroom.db import Base
+
+
+class LeaveSegment(Base):
+    """一段连续请假。休息日不中断连续段；跨月仍属同一段。"""
+
+    __tablename__ = "leave_segments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(20), unique=True)
+    child_id: Mapped[int] = mapped_column(ForeignKey("children.id"))
+    # sick 病假 / personal 事假 / other 其他缺勤
+    leave_type: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    # full 全天 / am 上午 / pm 下午
+    scope: Mapped[str] = mapped_column(String(10), default="full")
+    receiver_teacher: Mapped[str] = mapped_column(String(50), default="")
+    # registered 已登记 / approved 已批准
+    apply_status: Mapped[str] = mapped_column(String(20), default="registered")
+    # unprinted 未打印 / printed 已打印 / reprint_needed 需重新打印
+    print_status: Mapped[str] = mapped_column(String(20), default="unprinted")
+    content_version: Mapped[int] = mapped_column(default=1)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    merged_into: Mapped[str] = mapped_column(String(20), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class PrintRecord(Base):
+    """请假条打印记录：保留每次打印时的内容快照（旧版本）。"""
+
+    __tablename__ = "print_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    segment_id: Mapped[int] = mapped_column(ForeignKey("leave_segments.id"))
+    printed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    printed_by: Mapped[str] = mapped_column(String(50), default="")
+    pages: Mapped[int] = mapped_column(default=1)
+    # success 打印成功 / failed 部分失败需补打
+    result: Mapped[str] = mapped_column(String(20), default="success")
+    content_version: Mapped[int] = mapped_column(default=1)
+    content_json: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(String(200), default="")
