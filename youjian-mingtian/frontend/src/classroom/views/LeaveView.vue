@@ -223,13 +223,19 @@
         <LeaveNotePreview :pages="[[noteData]]" />
         <div class="quick-actions" style="margin-top: 12px;">
           <el-button @click="printNote">打印预览（浏览器打印/另存 PDF）</el-button>
-          <el-button type="primary" @click="printConfirmVisible = true">确认打印成功</el-button>
+          <el-button type="primary" @click="openPrintConfirm">确认打印成功</el-button>
           <el-button v-if="noteData.print_history?.length" @click="showHistory">打印历史</el-button>
         </div>
-        <p class="muted" style="margin-top: 8px;">预览与取消打印不会标记为已打印；打印失败时只需补打失败部分。</p>
+        <p class="muted" style="margin-top: 8px;">
+          预览与取消打印不会标记为已打印；确认绑定当前预览版本（v{{ noteData.content_version }}），
+          版本变化后需重新预览再确认；打印失败时只需补打失败部分。
+        </p>
 
         <el-dialog v-model="printConfirmVisible" title="确认打印" width="380px" append-to-body>
           <el-form label-width="110px">
+            <el-form-item label="确认的纸面版本">
+              <span>v{{ printForm.content_version }}</span>
+            </el-form-item>
             <el-form-item label="打印页数">
               <el-input-number v-model="printForm.pages" :min="1" :max="9" />
             </el-form-item>
@@ -251,7 +257,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { nextTick, onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post, put } from "../api/client";
 import type {
@@ -283,7 +289,10 @@ const createForm = ref({
   leave_type: "personal" as "sick" | "personal" | "other", reason: "", receiver: "",
 });
 const extendForm = ref({ end_date: "" });
-const printForm = ref({ pages: 1, result: "success" as "success" | "failed" });
+// content_version 绑定发起预览时的纸面版本：缺少/过期由后端拒绝，不能只靠前端按钮
+const printForm = ref({
+  pages: 1, result: "success" as "success" | "failed", content_version: 1,
+});
 const correctForm = ref({
   action: "change_type" as "change_type" | "early_return" | "restore_days" | "revoke",
   leave_type: "personal" as "sick" | "personal" | "other",
@@ -429,16 +438,31 @@ async function printNote(): Promise<void> {
   }
 }
 
+function openPrintConfirm(): void {
+  // 绑定当前预览的纸面版本：确认时携带；版本过期由后端拒绝（P1）
+  printForm.value.content_version = noteData.value?.content_version ?? 1;
+  printConfirmVisible.value = true;
+}
+
 async function submitPrint(): Promise<void> {
   if (!noteTarget.value || !noteData.value) return;
   try {
-    await post(`/leaves/${noteTarget.value.id}/print`, printForm.value);
+    await post(`/leaves/${noteTarget.value.id}/print`, {
+      ...printForm.value,
+      // 以提交时刻再次核对版本：预览后内容变化则先拒绝并刷新
+      content_version: noteData.value.content_version,
+    });
     ElMessage.success(printForm.value.result === "success" ? "已记录打印成功" : "已记录部分失败，可补打");
     printConfirmVisible.value = false;
     noteData.value = await get<NotePayload>(`/leaves/${noteTarget.value.id}/note`);
     await load();
   } catch (e) {
     ElMessage.error((e as Error).message);
+    // 版本可能已过期：刷新预览，最新版本仍留在待打队列
+    try {
+      noteData.value = await get<NotePayload>(`/leaves/${noteTarget.value.id}/note`);
+      await load();
+    } catch { /* 刷新失败由下次加载提示 */ }
   }
 }
 
@@ -475,7 +499,14 @@ async function openBatch(): Promise<void> {
   pageResults.value = {};
   await loadQueue();
   batchVisible.value = true;
-  // 默认选中全部有效条目
+  // 默认选中全部有效待打项：等待表格与行渲染完成后再勾选（重开对话框时同样生效）
+  for (let i = 0; i < 20; i++) {
+    await nextTick();
+    if (queueTable.value?.$el?.querySelectorAll(".el-table__row").length) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   queueRows.value.forEach((row) => {
     if (row.valid) queueTable.value?.toggleRowSelection(row, true);
   });
@@ -543,7 +574,11 @@ async function confirmBatch(): Promise<void> {
   try {
     const res = await post<{ status: string; applied: { page: number }[]; already_confirmed: unknown[] }>(
       `/leaves/print-batch/${batchData.value.id}/confirm`,
-      { results, operator: store.meta?.teacher_name || "林老师" },
+      {
+        results, operator: store.meta?.teacher_name || "林老师",
+        // 确认必须携带建批时返回的令牌（P2/P4）：演示重置后旧令牌失效
+        confirm_token: batchData.value.confirm_token ?? "",
+      },
     );
     ElMessage.success(
       res.applied.length

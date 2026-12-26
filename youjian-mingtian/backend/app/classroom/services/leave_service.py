@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from datetime import date, datetime
 
 from sqlalchemy.orm import Session
@@ -35,6 +36,30 @@ def _months_of(days: list[date]) -> set[str]:
     return {cal.fmt_date(d)[:7] for d in days}
 
 
+def _reopen_corrected_followups(db: Session, child_id: int, days: list[date], seg_code: str) -> None:
+    """重新登记病假后：原有更正（corrected）行不能让新病缺被跳过。
+
+    按实际考勤重开为跟进中并重挂当前有效段；返园界限由 refresh_return_status 收回。
+    """
+    changed = False
+    for d in days:
+        fu = repo.sickness.followup_on(db, child_id, d)
+        if fu is None:
+            continue
+        rec = repo.basic.record_for(db, child_id, d)
+        if rec is None or "sick" not in (rec.am_status, rec.pm_status):
+            continue
+        if fu.status == "corrected":
+            fu.status = "tracking"
+            changed = True
+        if seg_code and fu.segment_code != seg_code:
+            fu.segment_code = seg_code
+            changed = True
+    if changed:
+        db.flush()
+        sickness_service.refresh_return_status(db, child_id)
+
+
 def _snapshot_amounts(db: Session, months: set[str]) -> dict[str, dict]:
     """逐月保存更正前的退费快照（跨月各自独立，不再复用首月金额）。"""
     return {m: refund_service.child_amounts(db, m) for m in sorted(months)}
@@ -49,12 +74,16 @@ def _log_month_diffs(db: Session, before_by_month: dict, reason: str, detail: st
 
 def _sync_attendance(db: Session, child_id: int, days: list[date], scope: str, leave_type: str,
                      operator: str, action: str) -> None:
-    """把段内已到处理日的日期同步为对应缺勤；未来计划只预填，不提前点名。"""
+    """把段内已到处理日的日期同步为对应缺勤；未来计划只预填，不提前点名。
+
+    已有考勤记录（当日已确认）的日期即使晚于演示聚焦日也必须同步——
+    已确认日期不可因晚于聚焦日而跳过。
+    """
     focus = _focus_date(db)
     for d in days:
-        if d > focus:
-            continue
         rec = repo.basic.record_for(db, child_id, d)
+        if d > focus and rec is None:
+            continue
         am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
         if scope == "full":
             am, pm = leave_type, leave_type
@@ -89,6 +118,27 @@ def _set_attendance(db: Session, child_id: int, d: date, am: str, pm: str,
 def _next_code(db: Session) -> str:
     n = repo.leaves.next_segment_number(db)
     return f"LS-{n:04d}"
+
+
+def bump_paper_versions(db: Session, segments, operator: str, reason: str) -> int:
+    """名册/班级等纸面内容变更：受影响的活跃假条升版并保留旧快照（P3）。
+
+    姓名、班级等是请假条纸面内容：变化即 content_version +1；已印过的转入
+    reprint_needed（新版本待打）；相同内容重复保存不调用本函数（不升版）。
+    """
+    bumped = 0
+    for s in segments:
+        before = {"name/内容": reason, "content_version": s.content_version}
+        s.content_version += 1
+        if s.print_status == "printed":
+            s.print_status = "reprint_needed"
+        s.updated_at = datetime.now()
+        _audit(db, "leave", s.code, "纸面内容变更", before,
+               {"content_version": s.content_version, "reason": reason}, operator)
+        bumped += 1
+    if bumped:
+        db.flush()
+    return bumped
 
 
 def upsert_leave(db: Session, child, start: date, end: date, scope: str, leave_type: str,
@@ -192,6 +242,8 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         content_changed = (
             all_days[0] != target.start_date or all_days[-1] != target.end_date
             or (reason and reason != target.reason)
+            # 收条老师是纸面内容：变化即升版（P3）
+            or (receiver and receiver != target.receiver_teacher)
         )
         target.start_date, target.end_date = all_days[0], all_days[-1]
         for s in merge[1:]:
@@ -246,6 +298,11 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         sick_days = [d for d in (all_days if merge else seg_days) if d <= focus]
         if sick_days:
             sickness_service.ensure_followups(db, child.id, sick_days, target.code, reason)
+        # 撤销/更正后重登：原有 corrected 行按实际考勤重开并重挂有效段
+        _reopen_corrected_followups(
+            db, child.id,
+            cal.working_days_in_range(workdays, target.start_date, target.end_date), target.code,
+        )
 
     # 退费更正流水：按各自月份比较，重复提交零新增
     _log_month_diffs(db, before_amounts, "请假登记/续假调整", f"请假段 {target.code}", operator)
@@ -310,6 +367,8 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
 
     if leave_type == "sick" and d <= _focus_date(db):
         sickness_service.ensure_followups(db, child.id, [d], target.code, reason)
+    if leave_type == "sick":
+        _reopen_corrected_followups(db, child.id, [d], target.code)
 
     _log_month_diffs(db, before_amounts, "半天请假登记", f"请假段 {target.code}", operator)
     return target
@@ -379,7 +438,15 @@ def _correct_change_type(db: Session, seg: LeaveSegment, payload: dict, reason: 
                 "merged_into": [], "merge_note": "假别未变化，未归并"}
     workdays = repo.basic.all_workdays(db)
     seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
-    before_amounts = _snapshot_amounts(db, _months_of(seg_days))
+    # 变更前先收集可能被归并的相邻段及其全部月份（跨月差额流水不能漏月）
+    involved = list(seg_days)
+    if new_type in TYPE_LABELS and seg.scope == "full":
+        for s in repo.leaves.active_segments(db, seg.child_id):
+            if s.id == seg.id or s.leave_type != new_type or s.scope != "full":
+                continue
+            if cal.spans_connected(seg_days, cal.working_days_in_range(workdays, s.start_date, s.end_date), workdays):
+                involved += cal.working_days_in_range(workdays, s.start_date, s.end_date)
+    before_amounts = _snapshot_amounts(db, _months_of(involved))
     audit_before = {"type": seg.leave_type, "start": cal.fmt_date(seg.start_date),
                     "end": cal.fmt_date(seg.end_date), "scope": seg.scope}
     old_type = seg.leave_type
@@ -554,11 +621,12 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
                     "scope": seg.scope, "active": seg.active}
     focus = _focus_date(db)
 
-    # 恢复考勤：该段占用的时段恢复出勤，另一半天不动
+    # 恢复考勤：该段占用的时段恢复出勤，另一半天不动；
+    # 已有考勤记录（当日已确认）的日期即使晚于演示聚焦日也必须恢复
     for d in restore:
-        if d > focus:
-            continue
         rec = repo.basic.record_for(db, child.id, d)
+        if d > focus and rec is None:
+            continue
         am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
         if seg.scope == "full":
             am, pm = "present", "present"
@@ -572,7 +640,8 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
     if seg.leave_type == "sick":
         for d in restore:
             fu = repo.sickness.followup_on(db, child.id, d)
-            if fu is not None and fu.status == "tracking":
+            if fu is not None and fu.status in ("tracking", "returned"):
+                # 跟进中与已返园的行都要正确撤下（保留联系历史可回看）
                 fu.status = "corrected"
 
     # 重建段：剩余连续工作日保留；中断则拆为两段
@@ -690,20 +759,36 @@ def note_payload(db: Session, segment_id: int) -> dict:
 
 
 def confirm_print(db: Session, segment_id: int, pages: int, result: str,
-                  operator: str, note: str = "") -> dict:
+                  operator: str, note: str = "", content_version: int | None = None) -> dict:
+    """单张确认：必须绑定发起预览时的纸面版本（P1）。
+
+    - 缺少版本：拒绝（不能由前端按钮单独保证，旧请求也必须验证）；
+    - 版本过期：拒绝，最新版本仍留在待打队列，不按当前最新内容补造历史；
+    - 同一版本已确认成功：拒绝重复确认。
+    """
     seg = repo.leaves.get_segment(db, segment_id)
     if seg is None:
         raise BizError("请假段不存在")
     if result not in ("success", "failed"):
         raise BizError("打印结果不合法")
-    history = repo.leaves.print_records_for(db, seg.id)
+    if content_version is None:
+        raise BizError(
+            "缺少可核对的纸面内容版本：请携带发起预览时的内容版本再确认，"
+            "确认不能脱离所预览的纸面快照"
+        )
+    history = repo.leaves.print_records_for(db, segment_id)
     for p in history:
-        if p.content_version == seg.content_version and p.result == "success":
+        if p.content_version == content_version and p.result == "success":
             raise BizError("该版本请假条已确认打印成功，请勿重复确认；内容变更后可重新打印")
+    if content_version != seg.content_version:
+        raise BizError(
+            f"预览版本已过期（预览 v{content_version}，当前 v{seg.content_version}）："
+            "请重新预览最新纸面内容后再确认；最新版本仍留在待打队列"
+        )
     payload = note_payload(db, segment_id)
     db.add(PrintRecord(
         segment_id=segment_id, printed_by=operator, pages=pages, result=result,
-        content_version=seg.content_version, content_json=json.dumps(payload, ensure_ascii=False),
+        content_version=content_version, content_json=json.dumps(payload, ensure_ascii=False),
         note=note,
     ))
     seg.print_status = "printed" if result == "success" else "unprinted"
@@ -859,6 +944,8 @@ def create_print_batch(db: Session, segment_ids: list[int], month: str, operator
         month=month, created_by=operator,
         pages_json=json.dumps(pages_data, ensure_ascii=False, default=str),
         status="pending",
+        confirm_token=secrets.token_hex(16),
+        demo_epoch=(classroom.demo_epoch if classroom else 1),
     )
     db.add(batch)
     db.flush()
@@ -875,17 +962,36 @@ def _batch_view(db: Session, batch: PrintBatch, skipped: list[dict] | None = Non
         "status": batch.status,
         "pages": pages_data,
         "skipped": skipped or [],
+        # 确认令牌：按页确认时必须原样携带（演示重置后旧令牌失效）
+        "confirm_token": batch.confirm_token,
+        "demo_epoch": batch.demo_epoch,
     }
 
 
-def confirm_print_batch(db: Session, batch_id: int, results: list[dict], operator: str) -> dict:
-    """按页确认打印结果：只有对应（且版本未变）的请假条变为已打印。
+def confirm_print_batch(db: Session, batch_id: int, results: list[dict], operator: str,
+                        confirm_token: str = "") -> dict:
+    """按页确认打印结果：只有对应（且版本未变）的请假条变为已打印（P1/P2/P4）。
 
-    重试同一页确认不重复记录；预览旧版本后段已更正时，不能拿旧确认把新版标成已印。
+    - 确认必须携带建批时返回的令牌：令牌缺失/不匹配的旧请求一律拒绝
+      （演示空间重置后批次编号被复用也不会误标新假条）；
+    - 重试同一页确认不重复记录；
+    - 同一版本已成功的结果不能倒退：迟到失败只留物理记录，不改状态、不重新入队；
+    - 预览旧版本后段已更正时，不能拿旧确认把新版标成已印。
     """
     batch = repo.leaves.get_batch(db, batch_id)
     if batch is None:
-        raise BizError("打印批次不存在")
+        raise BizError("打印批次不存在（或已随演示空间重置作废）")
+    if batch.confirm_token:
+        if not confirm_token:
+            raise BizError(
+                "缺少批次确认令牌：请携带建批时返回的令牌再确认"
+                "（旧请求/已作废批次一律拒绝）"
+            )
+        if confirm_token != batch.confirm_token:
+            raise BizError(
+                "批次确认令牌不匹配：该批次可能属于已重置的演示轮次，"
+                "请重新建立打印批次后再确认"
+            )
     pages_data = json.loads(batch.pages_json or "[]")
     if not pages_data:
         raise BizError("该批次没有可确认的页")
@@ -919,7 +1025,13 @@ def confirm_print_batch(db: Session, batch_id: int, results: list[dict], operato
             ))
             if n["content_version"] == seg.content_version:
                 # 版本未变：随结果更新打印状态；版本已变只留物理打印记录，不改新版状态
-                seg.print_status = "printed" if result == "success" else "unprinted"
+                already_success = any(
+                    p.result == "success" and p.content_version == n["content_version"]
+                    for p in repo.leaves.print_records_for(db, seg.id)
+                )
+                if result == "success" or not already_success:
+                    # 已成功的结果不能被迟到的失败倒退，也不重新入队（P2）
+                    seg.print_status = "printed" if result == "success" else "unprinted"
 
     if all(p["result"] is not None for p in pages_data):
         batch.status = "done"

@@ -60,8 +60,14 @@
         </el-tab-pane>
 
         <el-tab-pane label="保教费退费（06）" name="care">
+          <el-alert v-if="data.care.cannot_compute" type="error" :closable="false" style="margin-bottom: 10px;"
+            title="当月工作日数为 0，保教费退费不能计算（不按全月档出确定金额）" />
+          <el-alert v-if="data.care.calendar_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
+            :title="`园历 ${data.care.calendar_conflict.calendar} 个工作日与配置 ${data.care.calendar_conflict.config} 天不符，保教费待核，禁止自动定案`" />
           <el-alert v-if="data.tier_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
             title="财务表与通用试算存在冲突，金额待核，不允许据此确定最终退费" />
+          <el-alert v-if="data.care.full_month_pending" type="warning" :closable="false" style="margin-bottom: 10px;"
+            title="全月 100% 档须核实整月实际不在园（缺勤天数不足园历工作日数），该档金额待核" />
           <el-table :data="data.care.rows" size="small" border>
             <el-table-column prop="child_code" label="编号" width="60" />
             <el-table-column prop="child_name" label="姓名" width="90" />
@@ -71,20 +77,22 @@
             <el-table-column prop="days" label="天数" width="60" />
             <el-table-column label="档位" width="150">
               <template #default="{ row }">
-                <span v-if="!row.matched">不足 10 天 · 不退</span>
+                <span v-if="!row.matched">不足 {{ careMinTier }} 天 · 不退</span>
+                <span v-else-if="row.full_month_pending">全月 · 100% 待核</span>
                 <span v-else-if="row.min_days === data.config.workdays">全月 · 100%</span>
                 <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
               </template>
             </el-table-column>
             <el-table-column :label="`退费金额（基数 ￥${fmtCents(data.config.care_base_cents)}）`" width="150">
               <template #default="{ row }">
-                <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span class="money" v-if="row.amount_cents !== null">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span v-else class="muted">待核</span>
               </template>
             </el-table-column>
           </el-table>
           <div style="margin-top: 10px; text-align: right;">
             合计 <span class="money" style="font-size: 16px;">￥{{ fmtCents(data.care.total_cents) }}</span>
-            <span class="muted" style="margin-left: 8px;">{{ data.config.rule_version }}</span>
+            <span class="muted" style="margin-left: 8px;">{{ data.hold ? "待核（禁止自动定案）" : data.config.rule_version }}</span>
           </div>
         </el-tab-pane>
 
@@ -94,7 +102,9 @@
           <el-alert v-if="data.afterschool.calendar_conflict" type="error" :closable="false"
             :title="`园历 ${data.afterschool.calendar_conflict.calendar} 个工作日与配置 ${data.afterschool.calendar_conflict.config} 天不符，合计待核，不出确定总额`" />
           <el-alert v-if="data.afterschool.assessment_conflicts.length" type="warning" :closable="false"
-            :title="`核定次数超过当月工作日，需复核：${data.afterschool.assessment_conflicts.map((c) => `${c.child_name}（${c.child_code}）${c.count} 次 > ${c.workdays} 天`).join('；')}`" />
+            :title="`核定次数超过当月工作日，需复核：${data.afterschool.assessment_conflicts.map((c) => `${c.child_name}（${c.child_code}）${c.count} 次 > ${c.workdays} 天`).join('；')}；超次者金额未知，不计入确定合计`" />
+          <el-alert v-if="data.afterschool.amount_unknown && !data.afterschool.cannot_compute" type="warning" :closable="false"
+            title="尚有次数未核定（金额未知）或超次待复核的幼儿：合计待核；已明确核零/核定正数者金额确定" />
           <el-alert v-if="data.afterschool.account_pending" type="warning" :closable="false"
             title="收款资料待核（中行核验状态），金额保留，暂不能完整出表" />
           <el-table :data="data.afterschool.rows" size="small" border style="margin-top: 8px;">
@@ -111,7 +121,10 @@
               </template>
             </el-table-column>
             <el-table-column label="晚托请假次数" width="110">
-              <template #default="{ row }">{{ row.count ?? "—" }}</template>
+              <template #default="{ row }">
+                <span>{{ row.count ?? "—" }}</span>
+                <span v-if="row.over_workdays" class="muted">（超次，待复核）</span>
+              </template>
             </el-table-column>
             <el-table-column label="中行核验状态" width="110">
               <template #default="{ row }">
@@ -122,7 +135,8 @@
             </el-table-column>
             <el-table-column :label="`退费（￥${fmtCents(data.config.afterschool_fee_cents)} × 次数 ÷ ${data.config.workdays} 个工作日）`" min-width="260">
               <template #default="{ row }">
-                <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span class="money" v-if="row.amount_cents !== null">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span v-else class="muted">{{ row.over_workdays ? "超次待复核" : "未核（待核）" }}</span>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="110">
@@ -168,6 +182,7 @@
         <el-table-column prop="reason" label="原因" min-width="140" />
         <el-table-column prop="detail" label="说明" min-width="160" />
         <el-table-column prop="operator" label="操作者" width="90" />
+        <el-table-column prop="rule_basis" label="规则依据" min-width="200" />
       </el-table>
     </div>
 
@@ -208,6 +223,7 @@ const months = computed(() => store.meta?.months ?? [month.value]);
 const assessVisible = ref(false);
 const assessTarget = ref<AfterschoolRow | null>(null);
 const assessForm = ref({ count: 0, zero_confirmed: false, note: "" });
+const careMinTier = computed(() => data.value?.config.care_tiers.find((t) => t.min_days !== null)?.min_days ?? 10);
 
 import { store } from "../store";
 

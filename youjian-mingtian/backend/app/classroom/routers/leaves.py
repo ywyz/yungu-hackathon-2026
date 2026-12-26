@@ -34,9 +34,10 @@ def create_print_batch(payload: PrintBatchIn, db: Session = Depends(get_db)):
 
 @router.post("/print-batch/{batch_id}/confirm")
 def confirm_print_batch(batch_id: int, payload: BatchConfirmIn, db: Session = Depends(get_db)):
-    """按页确认打印结果：只有对应版本变为已打印；重试同一确认不重复记录。"""
+    """按页确认打印结果：必须携带建批令牌；只有对应版本变为已打印；重试同一确认不重复记录。"""
     return leave_service.confirm_print_batch(db, batch_id, payload.results,
-                                              payload.operator or "林老师")
+                                              payload.operator or "林老师",
+                                              payload.confirm_token)
 
 
 @router.post("")
@@ -72,4 +73,5 @@ def prints(segment_id: int, db: Session = Depends(get_db)):
 @router.post("/{segment_id}/print")
 def confirm_print(segment_id: int, payload: PrintConfirmIn, db: Session = Depends(get_db)):
     return leave_service.confirm_print(db, segment_id, payload.pages, payload.result,
-                                       payload.operator or "林老师", payload.note)
+                                        payload.operator or "林老师", payload.note,
+                                        payload.content_version)

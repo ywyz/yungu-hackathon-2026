@@ -34,6 +34,7 @@ def update_classroom(payload: ClassroomIn, db: Session = Depends(get_db)):
     classroom = repo.basic.get_classroom(db)
     if classroom is None:
         raise BizError("尚未初始化演示数据")
+    old_name = classroom.name
     classroom.name = payload.name
     classroom.teacher_name = payload.teacher_name
     classroom.semester = payload.semester
@@ -41,6 +42,13 @@ def update_classroom(payload: ClassroomIn, db: Session = Depends(get_db)):
     if payload.demo_focus_date:
         classroom.demo_focus_date = payload.demo_focus_date
     db.flush()
+    # 班级名是请假条纸面内容：变化即升版（新版本待打）；同名不升版（P3）
+    if classroom.name != old_name:
+        from app.classroom.services import leave_service
+        leave_service.bump_paper_versions(
+            db, repo.leaves.active_segments(db), classroom.teacher_name,
+            f"班级名称修改：{old_name} → {classroom.name}",
+        )
     return {"ok": True}
 
 

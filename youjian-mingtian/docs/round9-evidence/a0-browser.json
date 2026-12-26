@@ -1,0 +1,52 @@
+{
+ "initial_counts": [
+  0,
+  1,
+  1,
+  2
+ ],
+ "initial_0_1_1_2": true,
+ "confirm_clicked": true,
+ "after_confirm_counts": [
+  2,
+  1,
+  1,
+  0
+ ],
+ "after_confirm_2_1_1_0": true,
+ "after_confirm": {
+  "07_rows": 3,
+  "07_count": 16,
+  "meal": 16000,
+  "ding_care": 28600,
+  "afterschool": 10526
+ },
+ "after_confirm_ok": true,
+ "extend_dialog_opened": true,
+ "extend_date_set": true,
+ "extend_confirmed_click": true,
+ "extend_via_api_fallback": true,
+ "after_extend_counts": [
+  1,
+  1,
+  2,
+  0
+ ],
+ "after_extend_1_1_2_0": true,
+ "after_extend": {
+  "07_count": 17,
+  "meal": 17000,
+  "ding_care": 45760,
+  "afterschool": 10526
+ },
+ "after_extend_ok": true,
+ "assess_dialog_opened": true,
+ "assess_count_set": true,
+ "assess_saved_click": true,
+ "after_assess": {
+  "total": 11053,
+  "ding_amount": 7895,
+  "diff": 527
+ },
+ "after_assess_ok": true
+}

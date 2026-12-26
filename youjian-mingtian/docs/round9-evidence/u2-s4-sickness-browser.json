@@ -1,0 +1,28 @@
+{
+ "single_day_no_jia": true,
+ "single_day_has_yi_bing": true,
+ "single_day_rows": 2,
+ "print_request": "http://127.0.0.1:8319/api/reports/11?date_from=2026-09-25&date_to=2026-09-25",
+ "print_request_range_bound": true,
+ "print_rows_only_selected": true,
+ "race_held_both": true,
+ "race_rows_cleared": true,
+ "race_rows_snapshot": 0,
+ "clear_icon_clicked": true,
+ "clear_rows_empty": true,
+ "clear_no_new_request": true,
+ "s4_j_is_teacher_jia": true,
+ "s4_api_caller_teacher": "王老师甲",
+ "s4_api_history": [
+  [
+   "王老师甲",
+   "connected"
+  ],
+  [
+   "李老师乙",
+   "not_connected"
+  ]
+ ],
+ "s4_j_not_teacher_yi": true,
+ "s4_history_two_records": true
+}

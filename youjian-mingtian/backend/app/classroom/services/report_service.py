@@ -91,6 +91,11 @@ def report_06(db: Session, month: str) -> dict:
         "attendance_pending": data["attendance_pending"],
         "pending_dates": data["pending_dates"],
         "hold": data["hold"],
+        # 园历与配置工作日数不符 / 全月档未核实 / 不可计算：明确显示，禁止自动定案
+        "calendar_mismatch": data["calendar_mismatch"],
+        "calendar_conflict": data["calendar_conflict"],
+        "cannot_compute": data["care"]["cannot_compute"],
+        "full_month_pending": data["care"]["full_month_pending"],
     }
 
 
@@ -121,10 +126,12 @@ def report_07(db: Session, month: str) -> dict:
         if s.scope != "full":
             continue
         seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
-        r_days = cal.refundable_days(seg_days, (y, m))
+        child = child_by_id[s.child_id]
+        # 发生日不在有效班籍内（离园/转班生效日后）的日期不作为有效计退日
+        r_days = [d for d in cal.refundable_days(seg_days, (y, m))
+                  if repo.basic.child_valid_on(db, child, d)]
         if not r_days:
             continue
-        child = child_by_id[s.child_id]
         rows.append({
             "class_name": classroom.name if classroom else "",
             "teacher_name": classroom.teacher_name if classroom else "",
@@ -176,6 +183,7 @@ def report_09(db: Session, month: str) -> dict:
         "calendar_mismatch": data["calendar_mismatch"],
         "calendar_conflict": data["calendar_conflict"],
         "total_pending": data["afterschool"]["total_pending"],
+        "amount_unknown": data["afterschool"]["amount_unknown"],
         "account_pending": data["afterschool"]["account_pending"],
         "finalizable": data["afterschool"]["finalizable"],
         "assessment_conflicts": data["afterschool"]["assessment_conflicts"],
@@ -188,9 +196,10 @@ def report_10(db: Session, month: str) -> dict:
 
 
 def report_11(db: Session, month: str | None = None,
-              from_d: str | None = None, to_d: str | None = None) -> dict:
-    if from_d and to_d:
-        fd, td = cal.parse_date(from_d), cal.parse_date(to_d)
+              from_d: date | None = None, to_d: date | None = None) -> dict:
+    # 路由层已完成解析与校验（成对、合法、非倒置）；这里只接收 date 对象，不重复解析
+    if from_d is not None and to_d is not None:
+        fd, td = from_d, to_d
     else:
         y, m = (int(x) for x in (month or "2026-09").split("-"))
         fd = date(y, m, 1)

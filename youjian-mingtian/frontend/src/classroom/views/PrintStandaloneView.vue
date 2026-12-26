@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { openStandalonePrint, requestPrint } from "../utils/print";
 import { notesPrintJob, tablePrintJob } from "../utils/printJobs";
@@ -15,14 +15,26 @@ const route = useRoute();
 const loading = ref(true);
 const error = ref("");
 
-onMounted(async () => {
+onBeforeUnmount(() => {
+  // 离开独立打印路由必须撤掉 standalone 模式，否则 SPA 内切换页面后布局仍被打印样式隐藏
+  document.body.classList.remove("yjm-print-standalone");
+  document.getElementById("yjm-page-style")?.remove();
+});
+
+async function loadPrintTarget(): Promise<void> {
   const kind = String(route.params.kind ?? "");
   const month = String(route.query.month ?? "2026-09");
+  // 11 号表支持显式日期区间（页眉为所选区间）；10 号支持只打印指定段号
+  const dateFrom = String(route.query.date_from ?? "");
+  const dateTo = String(route.query.date_to ?? "");
+  const codes = String(route.query.codes ?? "");
+  loading.value = true;
+  error.value = "";
   try {
     const job = kind === "notes"
-      ? await notesPrintJob(month)
+      ? await notesPrintJob(month, codes)
       : /^(0[1-9]|1[01])$/.test(kind)
-        ? await tablePrintJob(kind, month)
+        ? await tablePrintJob(kind, month, dateFrom, dateTo, codes)
         : null;
     if (!job) {
       error.value = `未知的打印类型：${kind}`;
@@ -42,6 +54,15 @@ onMounted(async () => {
     error.value = `打印内容加载失败：${(e as Error).message}`;
   } finally {
     loading.value = false;
+  }
+}
+
+onMounted(loadPrintTarget);
+
+// 同一路由（/print/:kind）参数或查询变化时组件不重挂：必须按新目标重新加载
+watch(() => route.fullPath, (nv, ov) => {
+  if (nv !== ov && String(route.params.kind ?? "") !== "") {
+    void loadPrintTarget();
   }
 });
 </script>

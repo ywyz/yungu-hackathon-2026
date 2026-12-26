@@ -221,15 +221,17 @@ def test_step6b_print_flow(client):
     leaves = client.get(f"/api/leaves?month={MONTH}").json()["rows"]
     assert next(l for l in leaves if l["id"] == ding["id"])["print_status"] == "unprinted"
 
-    # 确认打印成功
-    r = client.post(f"/api/leaves/{ding['id']}/print", json={"pages": 1, "result": "success"})
+    # 确认打印成功（携带预览时的内容版本，第九轮 P1 起为必填）
+    r = client.post(f"/api/leaves/{ding['id']}/print",
+                    json={"pages": 1, "result": "success", "content_version": 1})
     assert r.status_code == 200
     leaves = client.get(f"/api/leaves?month={MONTH}").json()["rows"]
     ding = next(l for l in leaves if l["id"] == ding["id"])
     assert ding["print_status"] == "printed"
 
     # 重复确认同一版本 → 拒绝
-    r = client.post(f"/api/leaves/{ding['id']}/print", json={"pages": 1, "result": "success"})
+    r = client.post(f"/api/leaves/{ding['id']}/print",
+                    json={"pages": 1, "result": "success", "content_version": 1})
     assert r.status_code == 400
 
     # 续假后提示重新打印，旧版本保留

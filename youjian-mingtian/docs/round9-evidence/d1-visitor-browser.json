@@ -1,0 +1,26 @@
+{
+ "visitor_a_id": "v-1a4092678b6d4cccbf7c2b52",
+ "a_confirm_clicked": true,
+ "a_meal_170": true,
+ "visitor_b_id": "v-3325db0779724769ba0d36db",
+ "visitor_ids_differ": true,
+ "b_initial_draft_160": true,
+ "b_page_shows_draft": true,
+ "b_confirm_clicked": true,
+ "b_confirmed_160": true,
+ "b_after_reset_draft": true,
+ "a_still_170_after_b_reset": true,
+ "a_page_shows_170": true,
+ "b_page_back_to_draft": true,
+ "roster_same_initial": true,
+ "queue_isolated": [
+  "LS-0004",
+  "LS-0001",
+  "LS-0002",
+  "LS-0005",
+  "LS-0003"
+ ],
+ "a_queue_shrunk_b_untouched": true,
+ "main_visitor_mode": true,
+ "main_db_initial": true
+}

@@ -57,6 +57,9 @@ class PrintBatch(Base):
 
     pages_json 保存各页对应的段号、内容版本与快照；每页的确认结果也记录在内，
     重试同一页确认不重复记录。预览、取消、导出均不记成功。
+    confirm_token 是建批时生成的随机令牌：确认必须携带同一令牌，
+    演示空间重置后批次编号被复用时，旧确认（旧令牌/无令牌）会被拒绝。
+    demo_epoch 记录建批时的演示轮次（重置自增），用于区分重置前后的批次。
     """
 
     __tablename__ = "print_batches"
@@ -69,3 +72,5 @@ class PrintBatch(Base):
     pages_json: Mapped[str] = mapped_column(Text, default="")
     # pending 批次进行中 / done 全部页已确认
     status: Mapped[str] = mapped_column(String(20), default="pending")
+    confirm_token: Mapped[str] = mapped_column(String(64), default="")
+    demo_epoch: Mapped[int] = mapped_column(default=1)

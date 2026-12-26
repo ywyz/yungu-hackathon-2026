@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
 from app.classroom.models import MonthConfig
+from app.classroom.rules.calendar_rules import fmt_date
 from app.classroom.services import refund_service
 from app.classroom.services.errors import BizError
 
@@ -74,7 +75,41 @@ def get_month_config(db: Session, month: str) -> dict:
     }
 
 
+def _validate_care_tiers(tiers) -> None:
+    """保教费分档结构校验：比例 (0,1]、天数 1-31 或 None（全月档，至多一个）。"""
+    if not isinstance(tiers, list) or not tiers:
+        raise BizError("保教费分档不能为空，至少需要一个档位")
+    if len(tiers) > 6:
+        raise BizError("保教费分档过多（至多 6 档）")
+    seen_ratio: set[float] = set()
+    full_month_count = 0
+    for t in tiers:
+        if not isinstance(t, dict) or "ratio" not in t or "min_days" not in t:
+            raise BizError(f"保教费分档格式不正确，应含 ratio 与 min_days（收到：{t!r}）")
+        ratio = t.get("ratio")
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+            raise BizError(f"分档比例必须为数字（收到：{ratio!r}）")
+        if not (0 < float(ratio) <= 1):
+            raise BizError(f"分档比例必须在 0 到 100% 之间（收到：{ratio}）")
+        if float(ratio) in seen_ratio:
+            raise BizError(f"分档比例重复：{ratio}")
+        seen_ratio.add(float(ratio))
+        min_days = t.get("min_days")
+        if min_days is None:
+            full_month_count += 1
+            if full_month_count > 1:
+                raise BizError("全月档（min_days 为空）只能有一个")
+            continue
+        if isinstance(min_days, bool) or not isinstance(min_days, int):
+            raise BizError(f"分档最低天数必须为整数（收到：{min_days!r}）")
+        if not (1 <= min_days <= 31):
+            raise BizError(f"分档最低天数必须在 1 到 31 天之间（收到：{min_days}）")
+
+
 def update_month_config(db: Session, month: str, payload: dict, operator: str) -> dict:
+    # 校验先于任何改动：负费率、负工作日、非法类型与无效分档一律拒绝，原配置与流水不动
+    if "care_tiers" in payload and payload["care_tiers"] is not None:
+        _validate_care_tiers(payload["care_tiers"])
     cfg = repo.finance.month_config(db, month)
     if cfg is None:
         cfg = MonthConfig(month=month, care_tiers=[])
@@ -127,13 +162,24 @@ def _assessment_conflicts(db: Session, month: str) -> list[str]:
     return conflicts
 
 
+def _months_affected_by_calendar_day(db: Session, d) -> set[str]:
+    """园历某日变动可能影响的所有月份：该日所在月 + 跨该日的请假段所属的全部月份。"""
+    months = {fmt_date(d)[:7]}
+    for s in repo.leaves.active_segments(db):
+        if s.start_date <= d <= s.end_date:
+            seg_days = [wd for wd in repo.basic.all_workdays(db)
+                        if s.start_date <= wd <= s.end_date]
+            months |= {fmt_date(wd)[:7] for wd in seg_days}
+    return months
+
+
 def update_calendar_day(db: Session, day_str: str, is_workday: bool, operator: str = "林老师") -> dict:
     from app.classroom.models import CalendarDay
-    from app.classroom.rules.calendar_rules import fmt_date, safe_parse_date
+    from app.classroom.rules.calendar_rules import safe_parse_date
     d = safe_parse_date(day_str, "园历日期")
-    month = fmt_date(d)[:7]
-    # 调整前先取当月快照，再改园历，之后逐项比较记录依据和差额
-    before = refund_service.child_amounts(db, month)
+    # 调整前先取所有受影响月份快照（跨月段不能只看修改日期所在月），再改园历，之后逐月比较记录依据和差额
+    affected = _months_affected_by_calendar_day(db, d)
+    before_by_month = {m: refund_service.child_amounts(db, m) for m in sorted(affected)}
     cd = db.scalar(__import__("sqlalchemy").select(CalendarDay).where(CalendarDay.date == d))
     if cd is None:
         cd = CalendarDay(date=d, is_workday=is_workday)
@@ -142,17 +188,24 @@ def update_calendar_day(db: Session, day_str: str, is_workday: bool, operator: s
         cd.is_workday = is_workday
     db.flush()
 
-    after = refund_service.child_amounts(db, month)
-    refund_service.log_refund_diffs(
-        db, month, before, after, "园历调整",
-        f"{fmt_date(d)} 改为{'工作日' if is_workday else '休园日'}", operator,
-    )
+    detail = f"{fmt_date(d)} 改为{'工作日' if is_workday else '休园日'}"
+    for m, before in before_by_month.items():
+        after = refund_service.child_amounts(db, m)
+        refund_service.log_refund_diffs(db, m, before, after, "园历调整", detail, operator)
 
     # 提示园历与配置工作日的冲突（如 18 与 19 天），核准前不静默选用其一
-    cfg = repo.finance.month_config(db, month)
-    calendar_count = _calendar_workdays(db, month)
+    conflicts = []
+    for m in sorted(affected):
+        cfg_m = repo.finance.month_config(db, m)
+        calendar_count = _calendar_workdays(db, m)
+        if cfg_m is not None and calendar_count is not None and calendar_count != cfg_m.workdays:
+            conflicts.append({"month": m, "calendar": calendar_count, "config": cfg_m.workdays})
+    cfg = repo.finance.month_config(db, fmt_date(d)[:7])
+    calendar_count = _calendar_workdays(db, fmt_date(d)[:7])
     conflict = None
     if cfg is not None and calendar_count is not None and calendar_count != cfg.workdays:
         conflict = {"calendar": calendar_count, "config": cfg.workdays}
     return {"ok": True, "date": day_str, "is_workday": is_workday,
-            "calendar_conflict": conflict}
+            "calendar_conflict": conflict,
+            "affected_months": sorted(affected),
+            "month_conflicts": conflicts}

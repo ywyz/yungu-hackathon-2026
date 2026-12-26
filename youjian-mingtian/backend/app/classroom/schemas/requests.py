@@ -47,6 +47,8 @@ class CorrectIn(BaseModel):
 class PrintConfirmIn(BaseModel):
     pages: int = Field(default=1, ge=1)
     result: Literal["success", "failed"] = "success"
+    # 必须携带发起预览时的纸面内容版本：缺少或过期一律拒绝（不按最新内容补造历史）
+    content_version: int | None = None
     operator: str = ""
     note: str = ""
 
@@ -59,6 +61,8 @@ class PrintBatchIn(BaseModel):
 
 class BatchConfirmIn(BaseModel):
     results: list[dict]
+    # 建批时返回的确认令牌：令牌不匹配（或缺失）的旧请求一律拒绝
+    confirm_token: str = ""
     operator: str = ""
 
 
@@ -84,10 +88,11 @@ class AssessIn(BaseModel):
 
 
 class MonthConfigIn(BaseModel):
-    meal_rate_cents: int | None = None
-    workdays: int | None = None
-    care_base_cents: int | None = None
-    afterschool_fee_cents: int | None = None
+    # 各项金额与工作日为非负整数（分）；合法的 0 表示零工作日（不可计算，不是非法）
+    meal_rate_cents: int | None = Field(default=None, ge=0)
+    workdays: int | None = Field(default=None, ge=0)
+    care_base_cents: int | None = Field(default=None, ge=0)
+    afterschool_fee_cents: int | None = Field(default=None, ge=0)
     care_tiers: list[dict] | None = None
     rule_version: str | None = None
     operator: str = ""

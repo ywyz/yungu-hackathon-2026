@@ -43,8 +43,14 @@
 
         <!-- 06 保教费 -->
         <div v-else-if="current.code === '06'">
+          <el-alert v-if="refundMeta?.care?.cannot_compute" type="error" :closable="false" style="margin-bottom: 10px;"
+            title="当月工作日数为 0，保教费退费不能计算（不按全月档出确定金额）" />
+          <el-alert v-if="refundMeta?.calendar_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
+            :title="`园历 ${refundMeta?.calendar_conflict.calendar} 个工作日与配置 ${refundMeta?.calendar_conflict.config} 天不符，保教费待核，禁止自动定案`" />
           <el-alert v-if="refundMeta?.tier_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
             title="财务表与通用试算存在冲突，暂停定案，金额待核，不允许据此确定最终退费" />
+          <el-alert v-if="refundMeta?.care?.full_month_pending" type="warning" :closable="false" style="margin-bottom: 10px;"
+            title="全月 100% 档须核实整月实际不在园，该档金额待核" />
           <el-alert v-if="refundMeta?.attendance_pending" type="warning" :closable="false" style="margin-bottom: 10px;"
             :title="`考勤未确认（${refundMeta?.pending_dates.join('、')}），本表金额为试算`" />
           <el-table :data="careRows" size="small" border>
@@ -57,12 +63,16 @@
             <el-table-column label="执行档位" width="150">
               <template #default="{ row }">
                 <span v-if="!row.matched">不足 {{ careTiers[0]?.min_days ?? 10 }} 天 · 不退</span>
+                <span v-else-if="row.full_month_pending">全月 · 100% 待核</span>
                 <span v-else-if="row.min_days === careWorkdays">全月 · 100%</span>
                 <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
               </template>
             </el-table-column>
             <el-table-column :label="`退费金额（基数 ￥${fmtCents(careBase)}）`" width="150">
-              <template #default="{ row }">￥{{ fmtCents(row.amount_cents) }}</template>
+              <template #default="{ row }">
+                <span v-if="row.amount_cents !== null">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span v-else class="muted">待核</span>
+              </template>
             </el-table-column>
           </el-table>
           <p class="muted" style="margin-top: 8px;">财务版本：{{ refundMeta?.config.rule_version }}</p>
@@ -71,7 +81,7 @@
         <!-- 07 月度请假统计 -->
         <div v-else-if="current.code === '07'">
           <el-alert v-if="stat07Pending" type="warning" :closable="false" style="margin-bottom: 10px;"
-            title="考勤未确认，本表为试算统计" />
+            :title="`考勤未确认（${stat07PendingDates.join('、')}），本表为草稿试算`" />
           <el-table :data="stat07Rows" size="small" border>
           <el-table-column prop="class_name" label="班级" width="90" />
           <el-table-column prop="teacher_name" label="班主任" width="80" />
@@ -126,22 +136,36 @@
             title="当月工作日数为 0，晚托退费不能计算" />
           <el-alert v-if="refundMeta?.afterschool?.calendar_conflict" type="error" :closable="false"
             :title="`园历 ${refundMeta?.afterschool.calendar_conflict.calendar} 个工作日与配置 ${refundMeta?.afterschool.calendar_conflict.config} 天不符，合计待核`" />
+          <el-alert v-if="refundMeta?.afterschool?.assessment_conflicts?.length" type="warning" :closable="false"
+            :title="`核定次数超过当月工作日，需复核（超次者金额未知，不计入确定合计）：${refundMeta?.afterschool.assessment_conflicts.map((c) => `${c.child_name}（${c.child_code}）${c.count} 次 > ${c.workdays} 天`).join('；')}`" />
+          <el-alert v-if="refundMeta?.afterschool?.amount_unknown && !refundMeta?.afterschool?.cannot_compute"
+            type="warning" :closable="false"
+            title="尚有次数未核定（金额未知）或超次待复核的幼儿：合计待核；已明确核零/核定正数者金额确定" />
           <el-alert v-if="refundMeta?.afterschool?.account_pending" type="warning" :closable="false"
             title="收款资料待核（中行核验状态），金额保留，暂不能完整出表" />
           <el-table :data="afterschoolRows" size="small" border style="margin-top: 8px;">
             <el-table-column prop="child_code" label="编号" width="60" />
             <el-table-column prop="child_name" label="姓名" width="90" />
             <el-table-column label="核定状态" width="120">
-              <template #default="{ row }">{{ statusLabel(row.status, row.count) }}</template>
+              <template #default="{ row }">
+                {{ statusLabel(row.status, row.count) }}
+                <span v-if="row.over_workdays" class="muted">（超次，待复核）</span>
+              </template>
             </el-table-column>
             <el-table-column prop="workdays" label="当月工作日" width="90" />
             <el-table-column label="中行核验状态" width="110">
               <template #default="{ row }">{{ row.account_label }}</template>
             </el-table-column>
             <el-table-column label="退费金额" min-width="200">
-              <template #default="{ row }">{{ row.amount_cents === null ? "—" : "￥" + fmtCents(row.amount_cents) }}</template>
+              <template #default="{ row }">
+                <span v-if="row.amount_cents !== null">￥{{ fmtCents(row.amount_cents) }}</span>
+                <span v-else class="muted">{{ row.over_workdays ? "超次待复核" : "未核（待核）" }}</span>
+              </template>
             </el-table-column>
           </el-table>
+          <p class="muted" style="margin-top: 8px;" v-if="refundMeta?.afterschool?.total_pending">
+            合计 ￥{{ fmtCents(refundMeta?.afterschool?.total_cents ?? 0) }}（合计待核，不出确定总额）
+          </p>
         </div>
 
         <!-- 11 病缺追踪 -->
@@ -159,6 +183,15 @@
           <el-table-column prop="caller_teacher" label="J 电访老师" width="85" />
           <el-table-column prop="remark" label="K 备注" min-width="95" />
         </el-table>
+
+        <!-- 10 单次请假条：预览每页三张版式（与打印同一数据与版式） -->
+        <div v-else-if="current.code === '10'">
+          <p class="muted" style="margin-top: 0;">
+            共 {{ notePages.flat().length }} 张，按名册顺序每页三张，共 {{ notePages.length }} 页；
+            最后一页不足三张时留白。打印/另存 PDF 与本预览共用同一数据与版式。
+          </p>
+          <LeaveNotePreview :pages="notePages" />
+        </div>
       </div>
       <template #footer>
         <el-button @click="drawerVisible = false">关闭预览</el-button>
@@ -175,9 +208,10 @@ import { computed, onMounted, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { get } from "../api/client";
 import type {
-  AfterschoolRow, CareRow, MealRow, RefundData, Report07Row, SicknessRow,
+  AfterschoolRow, CareRow, MealRow, NotePayload, RefundData, Report07Row, SicknessRow,
 } from "../types";
 import { fmtCents } from "../types";
+import LeaveNotePreview from "../components/LeaveNotePreview.vue";
 import { requestPrint } from "../utils/print";
 import { notesPrintJob, tablePrintJob } from "../utils/printJobs";
 import { store } from "../store";
@@ -239,9 +273,11 @@ const careWorkdays = ref(19);
 const careTiers = ref<{ ratio: number; min_days: number | null }[]>([]);
 const stat07Rows = ref<Report07Row[]>([]);
 const stat07Pending = ref(false);
+const stat07PendingDates = ref<string[]>([]);
 const mealRows = ref<MealRow[]>([]);
 const afterschoolRows = ref<AfterschoolRow[]>([]);
 const sicknessRows = ref<SicknessRow[]>([]);
+const notePages = ref<NotePayload[][]>([]);
 const refundMeta = ref<RefundData | null>(null);
 
 const drawerTitle = computed(() => `${current.value.code} ${current.value.name}（${month.value}）`);
@@ -272,9 +308,11 @@ async function loadPreview(): Promise<void> {
       careWorkdays.value = data.config.workdays;
       careTiers.value = data.config.care_tiers;
     } else if (code === "07") {
-      const data = await get<{ rows: Report07Row[]; attendance_pending?: boolean }>(`/reports/07?month=${month.value}`);
+      const data = await get<{ rows: Report07Row[]; attendance_pending?: boolean;
+        pending_dates?: string[] }>(`/reports/07?month=${month.value}`);
       stat07Rows.value = data.rows;
       stat07Pending.value = !!data.attendance_pending;
+      stat07PendingDates.value = data.pending_dates ?? [];
     } else if (code === "08") {
       const data = await get<RefundData>(`/refunds?month=${month.value}`);
       refundMeta.value = data;
@@ -286,6 +324,14 @@ async function loadPreview(): Promise<void> {
     } else if (code === "11") {
       const data = await get<{ rows: SicknessRow[] }>(`/reports/11?month=${month.value}`);
       sicknessRows.value = data.rows;
+    } else if (code === "10") {
+      // 10 号预览与打印共用同一数据（/reports/10）与同一版式（每页三张、末页留白）
+      const data = await get<{ notes: NotePayload[] }>(`/reports/10?month=${month.value}`);
+      const pages: NotePayload[][] = [];
+      for (let i = 0; i < data.notes.length; i += 3) {
+        pages.push(data.notes.slice(i, i + 3));
+      }
+      notePages.value = data.notes.length ? pages : [];
     }
   } catch (e) {
     drawerError.value = `数据加载失败：${(e as Error).message}`;

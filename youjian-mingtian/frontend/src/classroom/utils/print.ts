@@ -50,11 +50,20 @@ function removePageStyle(): void {
   document.getElementById(PAGE_STYLE_ID)?.remove();
 }
 
+/** 单张请假条版面的原因长度上限：超长会挤出单格、挤入下一张，必须拦截提示而不是静默截字 */
+const REASON_MAX = 50;
+
 function invalidNotes(notes: NotePayload[]): string[] {
   const problems: string[] = [];
   for (const n of notes) {
     if (!n.teacher) problems.push(`${n.segment_code}（${n.child_name}）：缺少收条老师`);
     if (!n.reason || !n.reason.trim()) problems.push(`${n.segment_code}（${n.child_name}）：缺少请假原因`);
+    else if (n.reason.length > REASON_MAX) {
+      problems.push(
+        `${n.segment_code}（${n.child_name}）：请假原因过长（${n.reason.length} 字 > ${REASON_MAX} 字，` +
+        "会超出单张版面）。仅拦该条，请精简原因后重新打印，其他单据不受影响",
+      );
+    }
     if (!n.sign_date) problems.push(`${n.segment_code}（${n.child_name}）：缺少落款日期`);
   }
   return problems;
@@ -80,11 +89,16 @@ export async function requestPrint(job: PrintJob): Promise<void> {
       ElMessage.info("暂无请假条可打印");
       return;
     }
-    const problems = invalidNotes(notes);
-    if (problems.length) {
-      ElMessage.warning(`以下请假条资料不全，暂不打印：${problems.join("；")}`);
+    // 资料不全/超长的条目仅拦该条并提示，其余单据可继续（不静默截字）
+    const blocked = invalidNotes(notes);
+    if (blocked.length) {
+      ElMessage.warning(`以下请假条暂不打印：${blocked.join("；")}`);
+    }
+    const ok = notes.filter((n) => !invalidNotes([n]).length);
+    if (!ok.length) {
       return;
     }
+    job = { ...job, notes: ok };
   }
   if (job.kind === "table" && (!job.rows || job.rows.length === 0) && !job.title) {
     ElMessage.info("暂无数据可打印");

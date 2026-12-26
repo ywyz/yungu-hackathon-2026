@@ -18,6 +18,7 @@ from app.classroom.models import (
     DayConfirmation,
     LeaveSegment,
     MonthConfig,
+    PrintBatch,
     PrintRecord,
     RefundAdjustment,
     SicknessFollowup,
@@ -30,9 +31,10 @@ FIXTURE_PATH = Path(__file__).resolve().parents[4] / "fixtures" / "demo.json"
 
 
 def _wipe(db: Session) -> None:
-    for model in (ContactLog, SicknessFollowup, PrintRecord, LeaveSegment, AttendanceRecord,
-                  DayConfirmation, RefundAdjustment, AfterschoolAssessment, MonthConfig,
-                  AuditLog, CalendarDay, Child, Classroom):
+    # PrintBatch 一并清理（P4）：重置作废旧批次，旧确认不能再写入新假条或历史
+    for model in (ContactLog, SicknessFollowup, PrintBatch, PrintRecord, LeaveSegment,
+                  AttendanceRecord, DayConfirmation, RefundAdjustment, AfterschoolAssessment,
+                  MonthConfig, AuditLog, CalendarDay, Child, Classroom):
         db.query(model).delete()
     db.flush()
 
@@ -59,10 +61,14 @@ def _load_calendar(db: Session, entries: list[dict]) -> None:
 
 
 def reset(db: Session) -> dict:
+    # 演示轮次：重置前先取当前轮次，重建后自增（区分重置前后的批次与编号复用）
+    prev_classroom = db.query(Classroom).first()
+    prev_epoch = prev_classroom.demo_epoch if prev_classroom is not None else 1
     _wipe(db)
     data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
     classroom = Classroom(**data["classroom"])
+    classroom.demo_epoch = prev_epoch + 1
     db.add(classroom)
     db.flush()
 

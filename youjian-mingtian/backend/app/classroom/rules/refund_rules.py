@@ -22,18 +22,23 @@ def match_care_tier(days_count: int, tiers: list[dict], workdays: int) -> dict:
     不足最低档 → 不退。同时比对财务表门槛与通用试算门槛，冲突时返回 conflict。
     """
     normalized = []
+    full_month = False
     for t in sorted(tiers, key=lambda t: (t.get("min_days") is None, t.get("min_days") or 0)):
         m = t.get("min_days")
         if m is None:
             m = workdays  # 全月档位
+            full_month = True
         normalized.append({"ratio": t["ratio"], "min_days": m})
 
     selected = None
+    selected_full_month = False
     for t in normalized:
         if days_count >= t["min_days"]:
             selected = t
         else:
             break
+    if selected is not None and full_month and selected["min_days"] == workdays:
+        selected_full_month = True  # 命中的是全月档（须核实整月实际不在园）
 
     conflicts = []
     for t in normalized:
@@ -49,6 +54,7 @@ def match_care_tier(days_count: int, tiers: list[dict], workdays: int) -> dict:
         "ratio": selected["ratio"] if selected else 0,
         "matched": selected is not None,
         "min_days": selected["min_days"] if selected else None,
+        "full_month": selected_full_month,
         "conflicts": conflicts,
         "conflict": bool(conflicts),
     }

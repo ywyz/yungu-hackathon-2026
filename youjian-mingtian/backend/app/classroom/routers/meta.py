@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
@@ -19,10 +19,11 @@ def _teacher(db: Session) -> str:
 
 
 @router.get("/meta")
-def meta(db: Session = Depends(get_db)):
+def meta(request: Request, db: Session = Depends(get_db)):
     classroom = repo.basic.get_classroom(db)
     if classroom is None:
         raise BizError("尚未初始化演示数据")
+    from app.classroom.db import visitor_id_of, visitor_mode_enabled
     return {
         "class_name": classroom.name,
         "teacher_name": classroom.teacher_name,
@@ -31,6 +32,9 @@ def meta(db: Session = Depends(get_db)):
         "demo_focus_date": classroom.demo_focus_date,
         "months": attendance_service.available_months(db),
         "demo_notice": "虚构演示数据",
+        # 多人演示模式（D1）：按访客隔离；单人模式两者为 false/空
+        "visitor_mode": visitor_mode_enabled(),
+        "visitor_id": visitor_id_of(request),
     }
 
 
@@ -80,6 +84,43 @@ def _parse_child_dates(payload: ChildIn, existing: Child | None) -> tuple:
     return enroll, exit_d
 
 
+def _check_exit_date_conflicts(db: Session, child: Child, exit_d, old_exit) -> None:
+    """追溯设置离园/转班生效日期：生效日之后的历史记录属于班籍冲突。
+
+    明确列出冲突日期并阻止直接保存（不静默删历史）；
+    生效日当日及之前的既有记录保留为历史。
+    """
+    from sqlalchemy import select as _select
+
+    from app.classroom.models import AttendanceRecord
+    if exit_d is None:
+        return
+    if old_exit is not None and old_exit == exit_d:
+        return  # 生效日期未变更
+    rec_dates = sorted({
+        r.date for r in db.scalars(
+            _select(AttendanceRecord)
+            .where(AttendanceRecord.child_id == child.id, AttendanceRecord.date > exit_d)
+        )
+    })
+    seg_over = [s for s in repo.leaves.active_segments(db, child.id) if s.end_date > exit_d]
+    if not rec_dates and not seg_over:
+        return
+    parts = []
+    if rec_dates:
+        shown = "、".join(cal.fmt_date(d) for d in rec_dates[:5])
+        more = f" 等 {len(rec_dates)} 天" if len(rec_dates) > 5 else ""
+        parts.append(f"生效日期之后已有考勤记录：{shown}{more}")
+    if seg_over:
+        segs = "、".join(f"{s.code}（至 {cal.fmt_date(s.end_date)}）" for s in seg_over[:5])
+        parts.append(f"生效日期之后仍有请假段：{segs}")
+    raise BizError(
+        f"离园/转班生效日期 {cal.fmt_date(exit_d)} 与历史记录冲突，不能直接保存："
+        + "；".join(parts)
+        + "。请先更正或撤销冲突日期的记录；历史不会被静默删除"
+    )
+
+
 @router.post("/children")
 def create_child(payload: ChildIn, db: Session = Depends(get_db)):
     from app.classroom.models import Child
@@ -117,10 +158,15 @@ def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db))
         if repo.basic.get_child_by_code(db, payload.code):
             raise BizError(f"幼儿编号 {payload.code} 已存在")
         child.code = payload.code
+    old_exit = child.exit_date
+    old_name = child.name
+    enroll, exit_d = _parse_child_dates(payload, child)
+    # 班籍与历史冲突：明确列日期并阻止直接保存（在写入前校验，失败不落库）
+    _check_exit_date_conflicts(db, child, exit_d, old_exit)
     child.name = payload.name
     child.gender = payload.gender
     child.birth_date = cal.parse_date(payload.birth_date) if payload.birth_date else None
-    child.enroll_date, child.exit_date = _parse_child_dates(payload, child)
+    child.enroll_date, child.exit_date = enroll, exit_d
     child.status = payload.status
     child.guardian_name = payload.guardian_name
     child.guardian_phone_alias = payload.guardian_phone_alias
@@ -133,4 +179,11 @@ def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db))
     child.refund_account_verified = payload.refund_account_verified
     child.note = payload.note
     db.flush()
+    # 姓名是请假条纸面内容：变化即升版（新版本待打）；重复保存同名不升版（P3）
+    if child.name != old_name:
+        from app.classroom.services import leave_service
+        leave_service.bump_paper_versions(
+            db, repo.leaves.active_segments(db, child.id),
+            _teacher(db) or payload.guardian_name, f"名册修改姓名：{old_name} → {child.name}",
+        )
     return {"ok": True}

@@ -54,4 +54,6 @@ class RefundAdjustment(Base):
     reason: Mapped[str] = mapped_column(String(200), default="")
     detail: Mapped[str] = mapped_column(Text, default="")
     operator: Mapped[str] = mapped_column(String(50), default="")
+    # 规则依据（费用计算口径 + 规则版本），随流水保存供追溯
+    rule_basis: Mapped[str] = mapped_column(String(300), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

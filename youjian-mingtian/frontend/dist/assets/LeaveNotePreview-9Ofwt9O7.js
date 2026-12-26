@@ -1,0 +1,1 @@
+import{b as e,h as n,t,w as r}from"./index-BEawwPBl.js";var i=e({__name:`LeaveNotePreview`,props:{pages:{}},setup(e){return(i,a)=>(r(),n(t,{pages:e.pages},null,8,[`pages`]))}});export{i as t};

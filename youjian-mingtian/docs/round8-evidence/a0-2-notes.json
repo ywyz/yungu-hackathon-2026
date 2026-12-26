@@ -1,0 +1,152 @@
+{
+ "code": "10",
+ "month": "2026-09",
+ "notes": [
+  {
+   "segment_code": "LS-0004",
+   "teacher": "林老师",
+   "class_name": "演示一班",
+   "child_code": "K02",
+   "child_name": "幼儿乙",
+   "reason": "身体不适",
+   "days_text": "0.5",
+   "range_text": "9月25日（下午）",
+   "scope_text": "下午",
+   "days_count": 1,
+   "sign_date": "2026-09-24",
+   "content_version": 1
+  },
+  {
+   "segment_code": "LS-0001",
+   "teacher": "林老师",
+   "class_name": "演示一班",
+   "child_code": "K03",
+   "child_name": "幼儿丙",
+   "reason": "家庭出行",
+   "days_text": "2",
+   "range_text": "9月2日至9月3日",
+   "scope_text": "",
+   "days_count": 2,
+   "sign_date": "2026-09-01",
+   "content_version": 1
+  },
+  {
+   "segment_code": "LS-0002",
+   "teacher": "林老师",
+   "class_name": "演示一班",
+   "child_code": "K03",
+   "child_name": "幼儿丙",
+   "reason": "家中有事",
+   "days_text": "3",
+   "range_text": "9月10日至9月14日",
+   "scope_text": "",
+   "days_count": 3,
+   "sign_date": "2026-09-09",
+   "content_version": 1
+  },
+  {
+   "segment_code": "LS-0005",
+   "teacher": "林老师",
+   "class_name": "演示一班",
+   "child_code": "K03",
+   "child_name": "幼儿丙",
+   "reason": "身体不适",
+   "days_text": "1",
+   "range_text": "9月25日",
+   "scope_text": "",
+   "days_count": 1,
+   "sign_date": "2026-09-24",
+   "content_version": 1
+  },
+  {
+   "segment_code": "LS-0003",
+   "teacher": "林老师",
+   "class_name": "演示一班",
+   "child_code": "K04",
+   "child_name": "幼儿丁",
+   "reason": "回乡探亲",
+   "days_text": "14",
+   "range_text": "9月7日至9月24日",
+   "scope_text": "",
+   "days_count": 14,
+   "sign_date": "2026-09-06",
+   "content_version": 1
+  }
+ ],
+ "pages": [
+  [
+   {
+    "segment_code": "LS-0004",
+    "teacher": "林老师",
+    "class_name": "演示一班",
+    "child_code": "K02",
+    "child_name": "幼儿乙",
+    "reason": "身体不适",
+    "days_text": "0.5",
+    "range_text": "9月25日（下午）",
+    "scope_text": "下午",
+    "days_count": 1,
+    "sign_date": "2026-09-24",
+    "content_version": 1
+   },
+   {
+    "segment_code": "LS-0001",
+    "teacher": "林老师",
+    "class_name": "演示一班",
+    "child_code": "K03",
+    "child_name": "幼儿丙",
+    "reason": "家庭出行",
+    "days_text": "2",
+    "range_text": "9月2日至9月3日",
+    "scope_text": "",
+    "days_count": 2,
+    "sign_date": "2026-09-01",
+    "content_version": 1
+   },
+   {
+    "segment_code": "LS-0002",
+    "teacher": "林老师",
+    "class_name": "演示一班",
+    "child_code": "K03",
+    "child_name": "幼儿丙",
+    "reason": "家中有事",
+    "days_text": "3",
+    "range_text": "9月10日至9月14日",
+    "scope_text": "",
+    "days_count": 3,
+    "sign_date": "2026-09-09",
+    "content_version": 1
+   }
+  ],
+  [
+   {
+    "segment_code": "LS-0005",
+    "teacher": "林老师",
+    "class_name": "演示一班",
+    "child_code": "K03",
+    "child_name": "幼儿丙",
+    "reason": "身体不适",
+    "days_text": "1",
+    "range_text": "9月25日",
+    "scope_text": "",
+    "days_count": 1,
+    "sign_date": "2026-09-24",
+    "content_version": 1
+   },
+   {
+    "segment_code": "LS-0003",
+    "teacher": "林老师",
+    "class_name": "演示一班",
+    "child_code": "K04",
+    "child_name": "幼儿丁",
+    "reason": "回乡探亲",
+    "days_text": "14",
+    "range_text": "9月7日至9月24日",
+    "scope_text": "",
+    "days_count": 14,
+    "sign_date": "2026-09-06",
+    "content_version": 1
+   }
+  ]
+ ]
+}

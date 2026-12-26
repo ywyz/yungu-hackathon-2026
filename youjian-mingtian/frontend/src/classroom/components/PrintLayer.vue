@@ -16,9 +16,7 @@
         >
           <div class="print-doc-title">{{ tableJob.title }}</div>
           <div class="print-meta">
-            <span>{{ (tableJob.meta ?? [])[0] ?? "" }}</span>
-            <span>{{ (tableJob.meta ?? [])[1] ?? "" }}</span>
-            <span>{{ (tableJob.meta ?? [])[2] ?? "" }}</span>
+            <span v-for="(m, mi) in tableJob.meta ?? []" :key="mi">{{ m }}</span>
           </div>
           <table class="print-table">
             <thead>

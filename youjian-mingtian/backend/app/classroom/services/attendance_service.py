@@ -9,7 +9,7 @@ from app.classroom import repositories as repo
 from app.classroom.models import AttendanceRecord, DayConfirmation
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.rules.stats_rules import classify_child_day, has_sick
-from app.classroom.services import leave_service, sickness_service
+from app.classroom.services import leave_service, refund_service, sickness_service
 from app.classroom.services.errors import BizError
 
 
@@ -111,6 +111,8 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
                           if s.start_date <= d <= s.end_date]
         if not actives_on_day:
             # 无申请依据：仅登记实际病缺半天（另一半天保持待确认），不生成请假条
+            month = d.strftime("%Y-%m")
+            before = refund_service.child_amounts(db, month)
             rec = repo.basic.record_for(db, child.id, d)
             am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
             if scope == "full":
@@ -124,6 +126,14 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
             leave_service._set_attendance(db, child.id, d, am, pm, operator, "病缺登记（无申请依据）")
             if d <= leave_service._focus_date(db):
                 sickness_service.ensure_followups(db, child.id, [d], "", reason)
+            db.flush()
+            # 原业务更新与流水同一事务：考勤变化引起的退费差额即时入账，重复提交不重复记账
+            after = refund_service.child_amounts(db, month)
+            refund_service.log_refund_diffs(
+                db, month, before, after, "考勤例外登记（无申请依据病缺）",
+                f"{cal.fmt_date(d)} {child.code} 登记实际病缺（不补请假条、不联动晚托）",
+                operator,
+            )
             db.flush()
             return {"segment_code": "", "day": day_view(db, d)}
 

@@ -1,0 +1,72 @@
+{
+ "u3_drawer_has_notes": true,
+ "u3_drawer_ding_15": true,
+ "u3_drawer_print_ok": true,
+ "u3_card_direct_print_ok": true,
+ "u3_pdf_layout": {
+  "pages": 2,
+  "p1": 3,
+  "p2": 2,
+  "blank": 1
+ },
+ "u3_layout_5_notes_2_pages": true,
+ "u3_notes_data": {
+  "yi_half": true,
+  "ding_15": true,
+  "ding_sign": true
+ },
+ "u3_zero_notes_no_print": true,
+ "u3_zero_fetched_month": [
+  "http://127.0.0.1:8319/api/reports/10?month=2026-10"
+ ],
+ "u3_long_reason_prompted": true,
+ "u3_long_layer_head": "请假条\n\n尊敬的林老师：\n\n演示一班幼儿乙小朋友因身体不适，需请假0.5天（即9月25日（下午））。恳请批准，谢谢！\n\n请假人：________\n\n2026年9月24日\n\n请假条\n\n尊敬的林老师：\n\n演示一班幼儿丙小朋友因家庭出行，需请假2天（即9月2日至9月3日）。恳请批准，谢谢！\n\n请假人：________\n\n20",
+ "u3_long_reason_others_continue": true,
+ "u4_draft_alert": true,
+ "u4_pdf_draft_flag": true,
+ "u4_alert_cleared_after_confirm": true,
+ "u4_nine_rows_data": true,
+ "u4_pagination_8plus1": {
+  "pages": 2,
+  "p1": 8,
+  "p2": 2,
+  "total": 1,
+  "sign": 1
+ },
+ "u4_8plus1_ok": true,
+ "u4_09_layer_head": "09 延时服务费退费（2026-09）\n演示一班\n月费 ￥100.00 · 当月工作日 17 天\n园历 18 天与配置 17 天不符，合计待核\n收款资料待核，金额保留，暂不能完整出表\n核定次数超工作日：K04 19次（需复核，金额未知不计入确定合计）\n尚有次数未核定（金额未知）或超次待复核的幼儿：合计待核\n编号\t姓名\t核定状态\t核定次数\t当月工作日\t中行核验状态\t退费金额（￥100.00 × 次数",
+ "u4_09_multi_conflicts": {
+  "over_workdays": true,
+  "amount_unknown": true,
+  "calendar": true
+ },
+ "u4_09_conflicts_kept": true,
+ "p1_drawer_shows_v1": true,
+ "p1_stale_rejected_ui": true,
+ "p1_latest_still_queued": true,
+ "p1_no_fabricated_history": true,
+ "p1_drawer_shows_v2": true,
+ "p1_current_version_success": true,
+ "u3_queue_default_selected": 5,
+ "u3_queue_rows": 5,
+ "p2_batch_created_2pages": true,
+ "p2_confirm_requests": [
+  {
+   "url": "http://127.0.0.1:8319/api/leaves/print-batch/1/confirm",
+   "body": "{\"results\":[{\"page\":1,\"result\":\"success\"},{\"page\":2,\"result\":\"failed\"}],\"operator\":\"林老师\",\"confirm_token\":\"f10954db97f9044f84b7526210ab883e\"}"
+  }
+ ],
+ "p2_confirm_msg": "",
+ "p2_page_confirm_queue": [
+  "LS-0005",
+  "LS-0003"
+ ],
+ "p2_queue_left_2": true,
+ "p2_print_no_side_effects": true,
+ "p2_reprint_default_selected": 0,
+ "p2_reprint_batch_1page_2notes": true,
+ "p2_reprint_queue_zero": true,
+ "p4_replay_old_confirm_rejected": true,
+ "p4_new_segment_not_marked": true,
+ "p4_new_batch_confirms": true
+}

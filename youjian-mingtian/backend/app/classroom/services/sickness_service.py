@@ -274,16 +274,26 @@ def add_contact(db: Session, followup_id: int, payload: dict, operator: str) -> 
     )
     db.add(log)
 
+    prior_connected = any(
+        c.outcome == "connected" for c in repo.sickness.contacts_for(db, followup_id)
+    )
     if outcome == "connected":
         # 接听人、老师、就医与状况从本次有效反馈一起取，不拼接不同通话
         row.parent_name = parent_name
         row.medical_status = medical if medical in ("yes", "no") else "unknown"
         row.current_condition = condition
         row.caller_teacher = teacher
+        # 接通后清除失效的未接通提示（K 记录本次接通的备注，可空）
+        row.remark = note
     else:
-        # 未接通：G/H/I 不动（不清空已核反馈），J 记录老师、K 记录备注
-        row.caller_teacher = teacher
-        row.remark = note or "未接通，稍后重拨"
+        # 未接通：只另记尝试与提醒（ContactLog），不混用老师、不覆盖已核反馈
+        if prior_connected:
+            # 已有有效反馈：G-K 全部保持最近一次有效反馈，不改行
+            pass
+        else:
+            # 仅未接通：J 保留真实电访老师、K 记录必要备注；家长/就医/状况不编造
+            row.caller_teacher = teacher
+            row.remark = note or "未接通，稍后重拨"
 
     db.flush()
     return {"ok": True, "followup_id": followup_id}

@@ -1,0 +1,8 @@
+{
+ "stopped": true,
+ "adjustments_before": 2,
+ "adjustments_after": 2,
+ "meal_after_restart": 17000,
+ "ding_care_after_restart": 45760,
+ "ok": true
+}

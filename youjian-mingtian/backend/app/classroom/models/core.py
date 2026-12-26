@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.classroom.db import Base
@@ -18,6 +18,8 @@ class Classroom(Base):
     school_year: Mapped[str] = mapped_column(String(20), default="")
     # 演示聚焦日期（工作台首页默认展示的日期）
     demo_focus_date: Mapped[str] = mapped_column(String(10), default="")
+    # 演示轮次：演示空间每次重置自增，用于作废旧批次、区分重置前后
+    demo_epoch: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class Child(Base):

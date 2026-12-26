@@ -1,0 +1,159 @@
+{
+ "code": "06",
+ "month": "2026-09",
+ "class_name": "演示一班",
+ "teacher_name": "林老师",
+ "rows": [
+  {
+   "child_id": 1,
+   "child_code": "K01",
+   "child_name": "幼儿甲",
+   "absent_dates": [],
+   "days": 0,
+   "ratio": 0,
+   "matched": false,
+   "min_days": null,
+   "full_month": false,
+   "full_month_pending": false,
+   "amount_cents": 0,
+   "trace": {
+    "原始考勤": [],
+    "执行基数": 57200,
+    "规则版本": "demo-2026-09-v1"
+   }
+  },
+  {
+   "child_id": 2,
+   "child_code": "K02",
+   "child_name": "幼儿乙",
+   "absent_dates": [],
+   "days": 0,
+   "ratio": 0,
+   "matched": false,
+   "min_days": null,
+   "full_month": false,
+   "full_month_pending": false,
+   "amount_cents": 0,
+   "trace": {
+    "原始考勤": [],
+    "执行基数": 57200,
+    "规则版本": "demo-2026-09-v1"
+   }
+  },
+  {
+   "child_id": 3,
+   "child_code": "K03",
+   "child_name": "幼儿丙",
+   "absent_dates": [
+    "2026-09-02",
+    "2026-09-03",
+    "2026-09-10",
+    "2026-09-11",
+    "2026-09-14",
+    "2026-09-25"
+   ],
+   "days": 6,
+   "ratio": 0,
+   "matched": false,
+   "min_days": null,
+   "full_month": false,
+   "full_month_pending": false,
+   "amount_cents": 0,
+   "trace": {
+    "原始考勤": [
+     "2026-09-02",
+     "2026-09-03",
+     "2026-09-10",
+     "2026-09-11",
+     "2026-09-14",
+     "2026-09-25"
+    ],
+    "执行基数": 57200,
+    "规则版本": "demo-2026-09-v1"
+   }
+  },
+  {
+   "child_id": 4,
+   "child_code": "K04",
+   "child_name": "幼儿丁",
+   "absent_dates": [
+    "2026-09-07",
+    "2026-09-08",
+    "2026-09-09",
+    "2026-09-10",
+    "2026-09-11",
+    "2026-09-14",
+    "2026-09-15",
+    "2026-09-16",
+    "2026-09-17",
+    "2026-09-18",
+    "2026-09-21",
+    "2026-09-22",
+    "2026-09-23",
+    "2026-09-24"
+   ],
+   "days": 14,
+   "ratio": 1.0,
+   "matched": true,
+   "min_days": 14,
+   "full_month": true,
+   "full_month_pending": true,
+   "amount_cents": null,
+   "trace": {
+    "原始考勤": [
+     "2026-09-07",
+     "2026-09-08",
+     "2026-09-09",
+     "2026-09-10",
+     "2026-09-11",
+     "2026-09-14",
+     "2026-09-15",
+     "2026-09-16",
+     "2026-09-17",
+     "2026-09-18",
+     "2026-09-21",
+     "2026-09-22",
+     "2026-09-23",
+     "2026-09-24"
+    ],
+    "执行基数": 57200,
+    "规则版本": "demo-2026-09-v1"
+   }
+  }
+ ],
+ "total_cents": 0,
+ "config": {
+  "meal_rate_cents": 1000,
+  "workdays": 14,
+  "care_base_cents": 57200,
+  "afterschool_fee_cents": 10000,
+  "care_tiers": [
+   {
+    "ratio": 0.5,
+    "min_days": 7
+   },
+   {
+    "ratio": 0.8,
+    "min_days": 11
+   },
+   {
+    "ratio": 1.0,
+    "min_days": null
+   }
+  ],
+  "rule_version": "demo-2026-09-v1",
+  "calendar_workdays": 19
+ },
+ "tier_conflict": false,
+ "tier_conflicts": [],
+ "attendance_pending": false,
+ "pending_dates": [],
+ "hold": true,
+ "calendar_mismatch": true,
+ "calendar_conflict": {
+  "calendar": 19,
+  "config": 14
+ },
+ "cannot_compute": false,
+ "full_month_pending": true
+}

@@ -1,0 +1,66 @@
+{
+ "day": {
+  "date": "2026-09-25",
+  "day_code": "D19",
+  "is_workday": true,
+  "day_note": "",
+  "confirmed": true,
+  "confirmed_by": "林老师",
+  "confirmed_at": "2026-12-26 22:23:17",
+  "class_name": "演示一班",
+  "rows": [
+   {
+    "child_id": 1,
+    "child_code": "K01",
+    "child_name": "幼儿甲",
+    "gender": "男",
+    "am": "present",
+    "pm": "present",
+    "category": "full_present",
+    "sick": false
+   },
+   {
+    "child_id": 2,
+    "child_code": "K02",
+    "child_name": "幼儿乙",
+    "gender": "女",
+    "am": "present",
+    "pm": "sick",
+    "category": "partial",
+    "sick": true
+   },
+   {
+    "child_id": 3,
+    "child_code": "K03",
+    "child_name": "幼儿丙",
+    "gender": "男",
+    "am": "sick",
+    "pm": "sick",
+    "category": "full_absent",
+    "sick": true
+   },
+   {
+    "child_id": 4,
+    "child_code": "K04",
+    "child_name": "幼儿丁",
+    "gender": "女",
+    "am": "present",
+    "pm": "present",
+    "category": "full_present",
+    "sick": false
+   }
+  ],
+  "counts": {
+   "expected": 4,
+   "full_present": 2,
+   "partial": 1,
+   "full_absent": 1,
+   "pending": 0,
+   "sick": 2
+  },
+  "roster_pending_children": [],
+  "pending_children": [],
+  "unconfirmed_count": 0
+ },
+ "already_confirmed": false
+}

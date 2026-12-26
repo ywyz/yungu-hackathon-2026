@@ -165,6 +165,9 @@ export interface PrintBatchView {
   status: string;
   pages: BatchPage[];
   skipped: { segment_id: number; code: string; problems: string[] }[];
+  /** 建批时返回的确认令牌：按页确认必须原样携带（演示重置后旧令牌失效） */
+  confirm_token?: string;
+  demo_epoch?: number;
 }
 
 export interface NotePayload {
@@ -262,7 +265,9 @@ export interface CareRow {
   ratio: number;
   matched: boolean;
   min_days: number | null;
-  amount_cents: number;
+  full_month: boolean;
+  full_month_pending: boolean;
+  amount_cents: number | null;
 }
 
 export interface AfterschoolRow {
@@ -275,6 +280,7 @@ export interface AfterschoolRow {
   count: number | null;
   amount_cents: number | null;
   workdays: number;
+  over_workdays: boolean;
   account_status: string;
   account_label: string;
 }
@@ -291,6 +297,7 @@ export interface AdjustmentRow {
   reason: string;
   detail: string;
   operator: string;
+  rule_basis: string;
   created_at: string;
 }
 
@@ -315,7 +322,14 @@ export interface RefundData {
   calendar_mismatch: boolean;
   calendar_conflict: { calendar: number; config: number } | null;
   meal: { rows: MealRow[]; total_days: number; total_cents: number };
-  care: { rows: CareRow[]; total_cents: number };
+  care: {
+    rows: CareRow[];
+    total_cents: number;
+    cannot_compute: boolean;
+    full_month_pending: boolean;
+    calendar_mismatch: boolean;
+    calendar_conflict: { calendar: number; config: number } | null;
+  };
   afterschool: {
     rows: AfterschoolRow[];
     total_cents: number;
@@ -323,6 +337,7 @@ export interface RefundData {
     calendar_mismatch: boolean;
     calendar_conflict: { calendar: number; config: number } | null;
     total_pending: boolean;
+    amount_unknown: boolean;
     account_pending: boolean;
     finalizable: boolean;
     assessment_conflicts: { child_code: string; child_name: string; count: number; workdays: number }[];

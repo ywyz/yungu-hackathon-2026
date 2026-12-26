@@ -18,9 +18,11 @@ def _seg(client, code, month=MONTH):
                  if s["code"] == code)
 
 
-def _batch_confirm(client, batch_id, results):
-    return client.post(f"/api/leaves/print-batch/{batch_id}/confirm",
-                       json={"results": results, "operator": "林老师"})
+def _batch_confirm(client, batch_id, results, token=None):
+    body = {"results": results, "operator": "林老师"}
+    if token is not None:
+        body["confirm_token"] = token
+    return client.post(f"/api/leaves/print-batch/{batch_id}/confirm", json=body)
 
 
 def test_print_queue_initial(client):
@@ -48,7 +50,7 @@ def test_batch_page_confirm_and_reprint(client):
     # 首页成功、第二页失败
     r = _batch_confirm(client, batch["id"], [
         {"page": 1, "result": "success"}, {"page": 2, "result": "failed"},
-    ])
+    ], token=batch["confirm_token"])
     assert r.status_code == 200
     applied = {a["page"]: a for a in r.json()["applied"]}
     assert applied[1]["notes"] == ["LS-0004", "LS-0001", "LS-0002"]
@@ -63,7 +65,7 @@ def test_batch_page_confirm_and_reprint(client):
     # 重试同一确认：不重复记录、不再变化
     r = _batch_confirm(client, batch["id"], [
         {"page": 1, "result": "success"}, {"page": 2, "result": "failed"},
-    ])
+    ], token=batch["confirm_token"])
     assert r.status_code == 200
     assert r.json()["applied"] == []
     assert len(r.json()["already_confirmed"]) == 2
@@ -76,7 +78,8 @@ def test_batch_page_confirm_and_reprint(client):
     r = client.post("/api/leaves/print-batch", json={"month": MONTH, "segment_ids": ids})
     batch2 = r.json()
     assert [n["code"] for n in batch2["pages"][0]["notes"]] == ["LS-0005", "LS-0003"]
-    r = _batch_confirm(client, batch2["id"], [{"page": 1, "result": "success"}])
+    r = _batch_confirm(client, batch2["id"], [{"page": 1, "result": "success"}],
+                       token=batch2["confirm_token"])
     assert r.status_code == 200
     assert _queue(client) == []
     ov = client.get("/api/overview").json()
@@ -98,8 +101,9 @@ def test_batch_skips_invalid_and_printed(client):
     client.put("/api/settings/classroom", json={
         "name": "演示一班", "teacher_name": "林老师", "semester": "2026学年第一学期",
     })
-    # 打印第一张成功
-    r = client.post(f"/api/leaves/{seg['id']}/print", json={"pages": 1, "result": "success"})
+    # 打印第一张成功（携带预览版本）
+    r = client.post(f"/api/leaves/{seg['id']}/print",
+                    json={"pages": 1, "result": "success", "content_version": 1})
     assert r.status_code == 200
     queue = _queue(client)
     assert all(row["code"] != "LS-0004" for row in queue)  # 已印不入队
@@ -133,7 +137,8 @@ def test_crossmonth_note_in_both_months_and_no_reselect(client):
         "month": "2026-10", "segment_ids": [oct_queue[0]["id"]],
     })
     batch = r.json()
-    r = _batch_confirm(client, batch["id"], [{"page": 1, "result": "success"}])
+    r = _batch_confirm(client, batch["id"], [{"page": 1, "result": "success"}],
+                       token=batch["confirm_token"])
     assert r.status_code == 200
     assert _queue(client, "2026-11") == []
     assert _queue(client, "2026-10") == []
@@ -143,8 +148,9 @@ def test_version_change_rules(client):
     """纸面内容变才换版并需重打；旧确认不能把新版标成已印；旧印件可回看。"""
     client.post("/api/demo/reset")
     seg = _seg(client, "LS-0003")
-    # 打印成功
-    r = client.post(f"/api/leaves/{seg['id']}/print", json={"pages": 1, "result": "success"})
+    # 打印成功（携带预览版本 v1）
+    r = client.post(f"/api/leaves/{seg['id']}/print",
+                    json={"pages": 1, "result": "success", "content_version": 1})
     assert r.status_code == 200
 
     # 仅改晚托核定 / 费率 / 园历：不触发重打
@@ -184,7 +190,8 @@ def test_stale_snapshot_does_not_mark_new_version(client):
     assert seg2["content_version"] == 2
 
     # 确认旧批次成功：记录物理打印（版本 1），但新版不得标成已印
-    r = _batch_confirm(client, batch["id"], [{"page": 1, "result": "success"}])
+    r = _batch_confirm(client, batch["id"], [{"page": 1, "result": "success"}],
+                       token=batch["confirm_token"])
     assert r.status_code == 200
     seg3 = _seg(client, "LS-0005")
     assert seg3["print_status"] != "printed"

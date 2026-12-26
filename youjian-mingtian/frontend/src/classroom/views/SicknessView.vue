@@ -8,7 +8,8 @@
         <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
           start-placeholder="开始日期" end-placeholder="结束日期" style="width: 260px;" @change="load" />
         <el-button @click="setMonth">本月（演示月）</el-button>
-        <el-button @click="printVisible = true" :disabled="!rows.length">打印预览（A4 横向）</el-button>
+        <el-button @click="printVisible = true" :disabled="!rows.length || loadingSick">
+          打印预览（A4 横向）</el-button>
       </div>
       <div class="stat-row" style="margin-top: 12px;" v-if="stats">
         <StatCard label="病缺幼儿" :value="stats.children" />
@@ -128,7 +129,9 @@
       <p class="muted" v-else>当前范围内没有病缺登记行（已更正的行不列入 11 号表，可在列表中回看）。</p>
       <template #footer>
         <el-button @click="printVisible = false">取消（不标记）</el-button>
-        <el-button type="primary" :disabled="!printRows.length" @click="printCurrent">打印 / 另存为 PDF（A4 横向 B-K）</el-button>
+        <el-button type="primary" :disabled="!printRows.length || loadingSick" @click="printCurrent">
+          打印 / 另存为 PDF（A4 横向 B-K，页眉为所选区间 {{ range?.[0] }} ~ {{ range?.[1] }}）
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -146,12 +149,15 @@ import { store } from "../store";
 
 const rows = ref<SicknessRow[]>([]);
 const stats = ref<SicknessList["stats"] | null>(null);
-const range = ref<[string, string]>(["2026-09-01", "2026-09-30"]);
+const range = ref<[string, string] | null>(["2026-09-01", "2026-09-30"]);
 const contactVisible = ref(false);
 const contactTarget = ref<SicknessRow | null>(null);
 const historyVisible = ref(false);
 const historyRows = ref<ContactLogRow[]>([]);
 const printVisible = ref(false);
+// 加载状态与请求序号：迟到响应按所属请求丢弃，失败/清空不沿用旧名单（U2）
+const loadingSick = ref(false);
+let loadSeq = 0;
 
 // 11 号表不列已更正（改为事假等）的行；模块列表保留可回看
 const printRows = computed(() => rows.value.filter((r) => r.status !== "corrected"));
@@ -164,12 +170,30 @@ const contactForm = ref({
 const submitting = ref(false);
 
 async function load(): Promise<void> {
-  if (!range.value?.[0]) return;
-  const data = await get<SicknessList>(
-    `/sickness?date_from=${range.value[0]}&date_to=${range.value[1]}`,
-  );
-  rows.value = data.rows;
-  stats.value = data.stats;
+  // 区间被清空：不发起查询，同时清掉旧名单（不得沿用）
+  if (!range.value?.[0] || !range.value[1]) {
+    rows.value = [];
+    stats.value = null;
+    return;
+  }
+  const seq = ++loadSeq;
+  loadingSick.value = true;
+  try {
+    const data = await get<SicknessList>(
+      `/sickness?date_from=${range.value[0]}&date_to=${range.value[1]}`,
+    );
+    if (seq !== loadSeq) return; // 迟到响应：丢弃，不覆盖新请求的结果
+    rows.value = data.rows;
+    stats.value = data.stats;
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    // 加载失败：清空旧名单，不沿用
+    rows.value = [];
+    stats.value = null;
+    ElMessage.error(`病缺数据加载失败：${(e as Error).message}`);
+  } finally {
+    if (seq === loadSeq) loadingSick.value = false;
+  }
 }
 
 function setMonth(): void {
@@ -230,8 +254,13 @@ async function confirmReturn(row: SicknessRow): Promise<void> {
 }
 
 async function printCurrent(): Promise<void> {
+  if (loadingSick.value) {
+    ElMessage.info("数据加载中，暂不打印");
+    return;
+  }
+  if (!printRows.value.length) return; // 无数据不打印空表
   try {
-    // 打印前实时取数，加载失败即中止，不打印旧数据
+    // 打印前实时取数，按当前所选区间（不是整月）；加载失败即中止，不打印旧数据
     await requestPrint(await sicknessPrintJobFromRange());
   } catch (e) {
     ElMessage.error(`打印已取消：${(e as Error).message}`);
@@ -239,8 +268,10 @@ async function printCurrent(): Promise<void> {
 }
 
 async function sicknessPrintJobFromRange() {
-  const month = (range.value?.[0] ?? "2026-09-01").slice(0, 7);
-  return sicknessPrintJob(month);
+  const [from, to] = range.value ?? [];
+  if (!from || !to) throw new Error("日期区间不完整");
+  const month = from.slice(0, 7);
+  return sicknessPrintJob(month, from, to);
 }
 
 onMounted(() => {
