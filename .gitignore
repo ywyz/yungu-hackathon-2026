@@ -3,3 +3,18 @@
 .aicenter/
 node_modules/
 *.db
+
+.env.local
+
+# AI Center private local configuration
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+.aicenter/
+node_modules/
+.next/
+.venv/
+
+app_background.md
