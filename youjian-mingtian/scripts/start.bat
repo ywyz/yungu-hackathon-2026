@@ -1,26 +1,82 @@
 @echo off
-rem å¹¼è§æ˜Žå¤© Â· ä¸€é”®å¯åŠ¨ï¼ˆé¦–æ¬¡ä¼šè‡ªåŠ¨è£…ä¾èµ–å¹¶æž„å»ºå‰ç«¯ï¼‰
+rem Ó×¼ûÃ÷Ìì ¡¤ Ò»¼üÆô¶¯£¨Ê×´Î»á×Ô¶¯×°ÒÀÀµ²¢¹¹½¨Ç°¶Ë£©
+rem ÓÃ·¨£ºstart.bat             Õý³£Æô¶¯²¢´ò¿ªä¯ÀÀÆ÷
+rem       start.bat --no-browser Ö»Æô¶¯²»´ò¿ªä¯ÀÀÆ÷£¨ÑÝÊ¾/½Å±¾ÓÃ£©
 setlocal
 cd /d "%~dp0.."
+set "PORT=8300"
+set "RUN_DIR=%~dp0.run"
+if not exist "%RUN_DIR%" mkdir "%RUN_DIR%"
 
-where uv >nul 2>nul || (echo [é”™è¯¯] æœªæ‰¾åˆ° uvï¼Œè¯·å…ˆå®‰è£… uv && exit /b 1)
-
-echo [1/4] å®‰è£…åŽç«¯ä¾èµ–...
-cd backend
-uv sync --quiet || (echo [é”™è¯¯] åŽç«¯ä¾èµ–å®‰è£…å¤±è´¥ && exit /b 1)
-
-echo [2/4] æ‰§è¡Œæ•°æ®åº“è¿ç§»...
-uv run alembic upgrade head || (echo [é”™è¯¯] è¿ç§»å¤±è´¥ && exit /b 1)
-
-echo [3/4] æž„å»ºå‰ç«¯ï¼ˆå·²æž„å»ºåˆ™è·³è¿‡ï¼‰...
-cd ..\frontend
-if not exist dist (
-  call npm.cmd install --no-fund --no-audit || (echo [é”™è¯¯] å‰ç«¯ä¾èµ–å®‰è£…å¤±è´¥ && exit /b 1)
-  call npm.cmd run build || (echo [é”™è¯¯] å‰ç«¯æž„å»ºå¤±è´¥ && exit /b 1)
+where uv >nul 2>nul
+if not %errorlevel%==0 (
+  echo [´íÎó] Î´ÕÒµ½ uv£¬ÇëÏÈ°²×° uv
+  exit /b 1
 )
 
-echo [4/4] å¯åŠ¨æœåŠ¡ï¼ˆä»…ç›‘å¬æœ¬æœº 127.0.0.1:8300ï¼‰...
+rem ¶Ë¿Ú¼ì²é£ºÏÈ¿´ÊÇ·ñ±¾Ó¦ÓÃÒÑÔÚÔËÐÐ£¨½¡¿µ¼ì²éÍ¨¹ýÔòÖ±½Ó´ò¿ª£©£¬·ñÔò¿´ÊÇ·ñ±»ÆäËû³ÌÐòÕ¼ÓÃ
+curl -s -o nul -m 2 http://127.0.0.1:%PORT%/api/health
+if %errorlevel%==0 (
+  echo [ÌáÊ¾] http://127.0.0.1:%PORT%/ ÉÏÒÑÓÐ·þÎñÔÚÔËÐÐ£¨¿ÉÄÜÊÇ±¾Ó¦ÓÃÒÑÔÚ±ð´¦Æô¶¯£©¡£
+  echo         ÈçÐèÖØÆô£¬ÇëÏÈÔËÐÐ scripts\stop.bat Í£Ö¹±¾´ÎÆô¶¯µÄ½ø³Ì¡£
+  if not "%~1"=="--no-browser" start "" http://127.0.0.1:%PORT%/
+  exit /b 0
+)
+netstat -ano | findstr ":%PORT% " | findstr LISTENING >nul
+if %errorlevel%==0 (
+  echo [´íÎó] ¶Ë¿Ú %PORT% ÒÑ±»ÆäËû³ÌÐòÕ¼ÓÃ£¬±¾Ó¦ÓÃÎ´Æô¶¯¡£
+  echo         ÇëÓÃÈÎÎñ¹ÜÀíÆ÷È·ÈÏÕ¼ÓÃ³ÌÐò£¬»òÐÞ¸Ä scripts\start.bat ÖÐµÄ PORT ºóÖØÊÔ¡£
+  exit /b 1
+)
+
+echo [1/4] °²×°ºó¶ËÒÀÀµ£¨×ñÑ­ uv.lock ËøÎÄ¼þ£©...
+cd backend
+uv sync --locked --quiet
+if not %errorlevel%==0 (
+  echo [´íÎó] ºó¶ËÒÀÀµ°²×°Ê§°Ü
+  exit /b 1
+)
+
+echo [2/4] Ö´ÐÐÊý¾Ý¿âÇ¨ÒÆ...
+uv run alembic upgrade head
+if not %errorlevel%==0 (
+  echo [´íÎó] Ç¨ÒÆÊ§°Ü
+  exit /b 1
+)
+
+echo [3/4] ¹¹½¨Ç°¶Ë£¨ÒÑ¹¹½¨ÔòÌø¹ý£»Ô´Âë±ä¸üÐèÖØÐÂ¹¹½¨£©...
+cd ..\frontend
+if not exist dist (
+  call npm.cmd install --no-fund --no-audit
+  if not %errorlevel%==0 (
+    echo [´íÎó] Ç°¶ËÒÀÀµ°²×°Ê§°Ü
+    exit /b 1
+  )
+  call npm.cmd run build
+  if not %errorlevel%==0 (
+    echo [´íÎó] Ç°¶Ë¹¹½¨Ê§°Ü
+    exit /b 1
+  )
+)
+
+echo [4/4] Æô¶¯·þÎñ£¨½ö¼àÌý±¾»ú 127.0.0.1:%PORT%£©...
 cd ..\backend
-start "" http://127.0.0.1:8300/
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8300
+rem ºóÌ¨×îÐ¡»¯Æô¶¯²¢¼ÇÂ¼ÈÕÖ¾£»stop.bat °´´°¿Ú±êÌâ¾«È·½áÊø±¾Ó¦ÓÃ½ø³ÌÊ÷
+start "yjm-backend" /min cmd /c uv run uvicorn app.main:app --host 127.0.0.1 --port %PORT% ^> "%RUN_DIR%\server.log" 2^>^&1
+
+rem ½¡¿µ¼ì²éÍ¨¹ýºóÔÙ´ò¿ªä¯ÀÀÆ÷£¨×î¶àµÈ´ý 30 Ãë£©
+set /a WAITED=0
+
+:wait_health
+ping -n 2 127.0.0.1 >nul
+curl -s -o nul -m 2 http://127.0.0.1:%PORT%/api/health
+if %errorlevel%==0 goto healthy
+set /a WAITED+=1
+if %WAITED% lss 30 goto wait_health
+echo [´íÎó] ·þÎñÆô¶¯³¬Ê±£¬Çë²é¿´ "%RUN_DIR%\server.log"
+exit /b 1
+
+:healthy
+echo [³É¹¦] ·þÎñÒÑ¾ÍÐ÷£ºhttp://127.0.0.1:%PORT%/
+if not "%~1"=="--no-browser" start "" http://127.0.0.1:%PORT%/
 endlocal

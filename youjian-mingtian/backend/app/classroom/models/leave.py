@@ -50,3 +50,22 @@ class PrintRecord(Base):
     content_version: Mapped[int] = mapped_column(default=1)
     content_json: Mapped[str] = mapped_column(Text, default="")
     note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class PrintBatch(Base):
+    """打印批次：多选若干请假条一次打印，按页确认结果。
+
+    pages_json 保存各页对应的段号、内容版本与快照；每页的确认结果也记录在内，
+    重试同一页确认不重复记录。预览、取消、导出均不记成功。
+    """
+
+    __tablename__ = "print_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(7))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    created_by: Mapped[str] = mapped_column(String(50), default="")
+    # [{page, result(null/success/failed), notes: [{segment_id, code, content_version, payload}]}]
+    pages_json: Mapped[str] = mapped_column(Text, default="")
+    # pending 批次进行中 / done 全部页已确认
+    status: Mapped[str] = mapped_column(String(20), default="pending")

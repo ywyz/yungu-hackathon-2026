@@ -5,6 +5,7 @@
 
     <div class="panel">
       <el-button type="primary" @click="createVisible = true">新建请假</el-button>
+      <el-button type="warning" plain @click="openBatch">批量打印待打假条</el-button>
       <el-table :data="segments" style="width: 100%; margin-top: 12px;" size="small" border>
         <el-table-column prop="code" label="段编号" width="90" />
         <el-table-column prop="child_code" label="编号" width="60" />
@@ -76,6 +77,82 @@
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
         <el-button type="primary" @click="submitCreate">保存请假段</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="batchVisible" title="批量打印 · 待打队列（按页确认结果）" width="860px" top="3vh">
+      <div v-if="!batchData">
+        <p class="muted" style="margin-top: 0;">
+          默认选择与当月相交、已核实且未打印的有效版本（每页三张）；已打印、已撤销或被合并的段不再入选。
+        </p>
+        <el-table ref="queueTable" :data="queueRows" size="small" border max-height="360"
+          @selection-change="handleSelectionChange">
+          <el-table-column type="selection" width="40" :selectable="(row: QueueRow) => row.valid" />
+          <el-table-column prop="code" label="段编号" width="90" />
+          <el-table-column prop="child_code" label="编号" width="60" />
+          <el-table-column prop="child_name" label="姓名" width="90" />
+          <el-table-column prop="scope_label" label="时段" width="60" />
+          <el-table-column label="起止" min-width="180">
+            <template #default="{ row }">{{ row.start_date }} ~ {{ row.end_date }}</template>
+          </el-table-column>
+          <el-table-column prop="content_version" label="版本" width="55" />
+          <el-table-column label="打印状态" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="printTag(row.print_status)" effect="plain">
+                {{ printText(row.print_status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="提示" min-width="160">
+            <template #default="{ row }">
+              <span v-if="row.valid" class="muted">—</span>
+              <span v-else style="color: #c96f5e;">{{ row.problems.join("、") }}（仅拦该条）</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div v-else>
+        <el-descriptions :column="3" size="small" border style="margin-bottom: 10px;">
+          <el-descriptions-item label="批次">#{{ batchData.id }}</el-descriptions-item>
+          <el-descriptions-item label="共">{{ batchData.pages.length }} 页 · {{ batchNotes.length }} 张</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ batchData.status === "done" ? "已全部确认" : "待确认结果" }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert v-if="batchData.skipped.length" type="warning" :closable="false" style="margin-bottom: 10px;"
+          :title="`已拦下：${batchData.skipped.map((s) => `${s.code}（${s.problems.join('、')}）`).join('；')}`" />
+        <el-table :data="batchData.pages" size="small" border>
+          <el-table-column prop="page" label="页" width="60" />
+          <el-table-column label="本页假条" min-width="220">
+            <template #default="{ row }">
+              {{ row.notes.map((n: BatchNoteRef) => `${n.code}（v${n.content_version}）`).join("、") }}
+            </template>
+          </el-table-column>
+          <el-table-column label="确认结果" width="200">
+            <template #default="{ row }">
+              <span v-if="row.result">{{ row.result === "success" ? "已确认成功" : "已确认部分失败" }}</span>
+              <el-radio-group v-else v-model="pageResults[Number(row.page)]">
+                <el-radio value="success">成功</el-radio>
+                <el-radio value="failed">部分失败（需补打）</el-radio>
+              </el-radio-group>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="quick-actions" style="margin-top: 12px;">
+          <el-button @click="printBatch">打印预览（浏览器打印/另存 PDF，不记成功）</el-button>
+        </div>
+        <p class="muted" style="margin-top: 6px;">
+          老师逐页确认：仅对应版本变为已打印；确认失败页可稍后从待打队列补打，补打不新增请假段或退费。
+        </p>
+      </div>
+
+      <template #footer>
+        <el-button v-if="!batchData" @click="batchVisible = false">取消（不记打印）</el-button>
+        <el-button v-if="!batchData" type="warning" plain @click="previewQueue">打印预览说明</el-button>
+        <el-button v-if="!batchData" type="primary" :disabled="!selectedQueue.length" @click="createBatch">
+          建立打印批次（{{ selectedQueue.length }} 张）
+        </el-button>
+        <el-button v-else @click="batchData = null; pageResults = {};">返回队列</el-button>
+        <el-button v-if="batchData" type="primary" @click="confirmBatch">确认打印结果</el-button>
       </template>
     </el-dialog>
 
@@ -177,7 +254,9 @@
 import { onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post, put } from "../api/client";
-import type { ChildRow, NotePayload, PrintHistoryRow, SegmentView } from "../types";
+import type {
+  BatchNoteRef, ChildRow, NotePayload, PrintBatchView, PrintHistoryRow, QueueRow, SegmentView,
+} from "../types";
 import LeaveNotePreview from "../components/LeaveNotePreview.vue";
 import { requestPrint } from "../utils/print";
 import { store } from "../store";
@@ -189,10 +268,15 @@ const extendVisible = ref(false);
 const noteVisible = ref(false);
 const printConfirmVisible = ref(false);
 const correctVisible = ref(false);
+const batchVisible = ref(false);
 const extendTarget = ref<SegmentView | null>(null);
 const noteTarget = ref<SegmentView | null>(null);
 const noteData = ref<NotePayload | null>(null);
 const correctTarget = ref<SegmentView | null>(null);
+const queueRows = ref<QueueRow[]>([]);
+const queueTable = ref();
+const batchData = ref<PrintBatchView | null>(null);
+const pageResults = ref<Record<number, "success" | "failed">>({});
 
 const createForm = ref({
   child_id: null as number | null, start: "", end: "", scope: "full" as "full" | "am" | "pm",
@@ -363,6 +447,111 @@ async function viewDetail(row: SegmentView): Promise<void> {
     `请假段明细 · ${row.code}`,
     { dangerouslyUseHTMLString: true },
   );
+}
+
+// ── 批量打印：待打队列 → 批次 → 按页确认 ──
+
+const selectedQueue = ref<QueueRow[]>([]);
+const batchNotes = ref<BatchNoteRef[]>([]);
+
+function handleSelectionChange(rows: QueueRow[]): void {
+  selectedQueue.value = rows;
+}
+
+async function openBatch(): Promise<void> {
+  batchData.value = null;
+  pageResults.value = {};
+  await loadQueue();
+  batchVisible.value = true;
+  // 默认选中全部有效条目
+  queueRows.value.forEach((row) => {
+    if (row.valid) queueTable.value?.toggleRowSelection(row, true);
+  });
+}
+
+async function loadQueue(): Promise<void> {
+  const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
+  const data = await get<{ rows: QueueRow[] }>(`/leaves/queue?month=${month}`);
+  queueRows.value = data.rows;
+}
+
+async function previewQueue(): Promise<void> {
+  if (!selectedQueue.value.length) {
+    ElMessage.info("请先勾选要预览的假条");
+    return;
+  }
+  try {
+    const notes = selectedQueue.value.map((row) => ({ ...row }));
+    await ElMessageBox.alert(
+      `将打印 ${notes.length} 张，按每页三张排 ${Math.ceil(notes.length / 3)} 页。预览与取消均不记为打印成功；确认结果请在建立批次后逐页填写。`,
+      "打印预览说明",
+    );
+  } catch { /* 关闭提示 */ }
+}
+
+async function createBatch(): Promise<void> {
+  if (!selectedQueue.value.length) return;
+  try {
+    const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
+    const res = await post<PrintBatchView>("/leaves/print-batch", {
+      month,
+      segment_ids: selectedQueue.value.map((row) => row.id),
+      operator: store.meta?.teacher_name || "林老师",
+    });
+    batchData.value = res;
+    pageResults.value = {};
+    batchNotes.value = res.pages.flatMap((p) => p.notes);
+    if (res.skipped.length) {
+      ElMessage.warning(`已拦下 ${res.skipped.length} 张资料不全的假条，其余进入批次`);
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
+}
+
+async function printBatch(): Promise<void> {
+  if (!batchData.value) return;
+  try {
+    const pages = batchData.value.pages.map((p) => p.notes.map((n) => n.payload));
+    await requestPrint({ kind: "notes", notes: pages.flat() });
+  } catch (e) {
+    ElMessage.error(`打印已取消：${(e as Error).message}`);
+  }
+}
+
+async function confirmBatch(): Promise<void> {
+  if (!batchData.value) return;
+  const results = batchData.value.pages
+    .filter((p) => !p.result && pageResults.value[p.page])
+    .map((p) => ({ page: p.page, result: pageResults.value[p.page] }));
+  if (!results.length) {
+    ElMessage.info("请先为本批各页选择确认结果");
+    return;
+  }
+  try {
+    const res = await post<{ status: string; applied: { page: number }[]; already_confirmed: unknown[] }>(
+      `/leaves/print-batch/${batchData.value.id}/confirm`,
+      { results, operator: store.meta?.teacher_name || "林老师" },
+    );
+    ElMessage.success(
+      res.applied.length
+        ? `已确认 ${res.applied.length} 页；对应版本已标记，其余仍留在待打队列`
+        : "该批次各页均已确认过，未重复记录",
+    );
+    // 刷新批次视图与列表
+    batchData.value = { ...batchData.value, status: res.status };
+    await load();
+    if (res.status === "done") {
+      batchVisible.value = false;
+      batchData.value = null;
+    } else {
+      const data = await get<{ rows: QueueRow[] }>(
+        `/leaves/queue?month=${store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09"}`);
+      ElMessage.info(`待打队列剩余 ${data.rows.length} 张`);
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message);
+  }
 }
 
 onMounted(() => {

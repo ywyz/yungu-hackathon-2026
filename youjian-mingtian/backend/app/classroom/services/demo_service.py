@@ -188,9 +188,11 @@ def load_crossmonth(db: Session, operator: str) -> dict:
     child = db.query(Child).filter(Child.code == cm["child"]).first()
     if child is None:
         raise BizError("未找到演示幼儿，请先恢复初始演示数据")
+    classroom = db.query(Classroom).first()
     seg = leave_service.upsert_leave(
         db, child, cal.parse_date(cm["start"]), cal.parse_date(cm["end"]), "full",
-        cm["type"], cm["reason"], "", operator,
+        cm["type"], cm["reason"],
+        classroom.teacher_name if classroom else operator, operator,
     )
     return {"ok": True, "segment_code": seg.code,
             "start_date": cal.fmt_date(seg.start_date), "end_date": cal.fmt_date(seg.end_date)}

@@ -1,0 +1,27 @@
+﻿{
+    "ok":  true,
+    "id":  1,
+    "status":  "done",
+    "applied":  [
+                    {
+                        "page":  1,
+                        "result":  "success",
+                        "notes":  [
+                                      "LS-0004",
+                                      "LS-0001",
+                                      "LS-0002"
+                                  ]
+                    },
+                    {
+                        "page":  2,
+                        "result":  "failed",
+                        "notes":  [
+                                      "LS-0005",
+                                      "LS-0003"
+                                  ]
+                    }
+                ],
+    "already_confirmed":  [
+
+                          ]
+}

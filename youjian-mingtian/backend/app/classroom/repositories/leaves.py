@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.classroom.models import LeaveSegment, PrintRecord
+from app.classroom.models import LeaveSegment, PrintBatch, PrintRecord
 
 
 def active_segments(db: Session, child_id: int | None = None) -> list[LeaveSegment]:
@@ -36,3 +36,7 @@ def print_records_for(db: Session, segment_id: int) -> list[PrintRecord]:
     return list(db.scalars(
         select(PrintRecord).where(PrintRecord.segment_id == segment_id).order_by(PrintRecord.id)
     ))
+
+
+def get_batch(db: Session, batch_id: int) -> PrintBatch | None:
+    return db.get(PrintBatch, batch_id)

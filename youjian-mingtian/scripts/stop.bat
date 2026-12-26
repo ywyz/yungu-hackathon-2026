@@ -1,4 +1,24 @@
 @echo off
-rem åœæ­¢ 8300 ç«¯å£ä¸Šçš„æ¼”ç¤ºæœåŠ¡
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr :8300 ^| findstr LISTENING') do taskkill /PID %%a /F >nul 2>nul
-echo å·²åœæ­¢å¹¼è§æ˜Žå¤©æœåŠ¡ï¼ˆç«¯å£ 8300ï¼‰
+rem Í£Ö¹±¾´ÎÓÉ start.bat Æô¶¯µÄÓ×¼ûÃ÷Ìì·þÎñ£¨Ö»½áÊø±¾Ó¦ÓÃµÄ½ø³Ì£¬²»°´¶Ë¿ÚÅúÁ¿Ç¿É±£©
+setlocal
+set "PORT=8300"
+
+rem start.bat ÓÃ¹Ì¶¨´°¿Ú±êÌâ¡¸yjm-backend¡¹Æô¶¯ÁË±¾Ó¦ÓÃ£ºÏÈÈ·ÈÏ¸Ã´°¿Ú´æÔÚ£¬ÔÙ¾«È·½áÊøÆä½ø³ÌÊ÷
+tasklist /FI "WINDOWTITLE eq yjm-backend*" 2>nul | findstr /i "cmd.exe" >nul
+if %errorlevel%==0 (
+  taskkill /T /F /FI "WINDOWTITLE eq yjm-backend*" >nul 2>nul
+  echo ÒÑÍ£Ö¹±¾´ÎÆô¶¯µÄÓ×¼ûÃ÷Ìì·þÎñ£¨½ø³ÌÊ÷ yjm-backend£©¡£
+  goto :done
+)
+
+rem Î´ÕÒµ½±¾Ó¦ÓÃ½ø³Ì£ººËÊµ¶Ë¿ÚÉÏÊÇ·ñÓÐ±ðµÄ³ÌÐòÔÚÌý£¬¾ø²»Ã¤Ä¿½áÊø
+netstat -ano | findstr ":%PORT% " | findstr LISTENING >nul
+if %errorlevel%==0 (
+  echo [ÌáÊ¾] Î´ÕÒµ½±¾´ÎÆô¶¯¼ÇÂ¼£¨´°¿Ú yjm-backend£©£¬¶Ë¿Ú %PORT% ÉÏÈÔÓÐÆäËû³ÌÐòÔÚ¼àÌý¡£
+  echo         ±¾½Å±¾²»»á½áÊø·Ç±¾Ó¦ÓÃÆô¶¯µÄ½ø³Ì£»ÇëÔÚÈÎÎñ¹ÜÀíÆ÷ÖÐ×ÔÐÐÈ·ÈÏºóÔÙ´¦Àí¡£
+) else (
+  echo [ÌáÊ¾] Ó×¼ûÃ÷Ìì·þÎñµ±Ç°Î´ÔÚÔËÐÐ¡£
+)
+
+:done
+endlocal

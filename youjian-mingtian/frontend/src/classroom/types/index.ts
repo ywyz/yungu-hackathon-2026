@@ -119,6 +119,46 @@ export interface PrintHistoryRow {
   content_version: number;
 }
 
+export interface QueueRow {
+  id: number;
+  segment_id: number;
+  code: string;
+  child_code: string;
+  child_name: string;
+  leave_type: string;
+  reason: string;
+  start_date: string;
+  end_date: string;
+  scope_label: string;
+  content_version: number;
+  print_status: string;
+  valid: boolean;
+  problems: string[];
+}
+
+export interface BatchNoteRef {
+  segment_id: number;
+  code: string;
+  content_version: number;
+  payload: NotePayload;
+}
+
+export interface BatchPage {
+  page: number;
+  result: string | null;
+  notes: BatchNoteRef[];
+}
+
+export interface PrintBatchView {
+  id: number;
+  month: string;
+  created_at: string;
+  created_by: string;
+  status: string;
+  pages: BatchPage[];
+  skipped: { segment_id: number; code: string; problems: string[] }[];
+}
+
 export interface NotePayload {
   segment_code: string;
   teacher: string;

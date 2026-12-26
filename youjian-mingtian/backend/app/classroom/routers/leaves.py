@@ -4,7 +4,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.classroom.db import get_db
-from app.classroom.schemas.requests import CorrectIn, ExtendIn, PrintConfirmIn, SegmentIn
+from app.classroom.rules import calendar_rules as cal
+from app.classroom.schemas.requests import (
+    BatchConfirmIn, CorrectIn, ExtendIn, PrintBatchIn, PrintConfirmIn, SegmentIn,
+)
 from app.classroom.services import leave_service
 
 router = APIRouter(prefix="/leaves", tags=["leaves"])
@@ -13,6 +16,27 @@ router = APIRouter(prefix="/leaves", tags=["leaves"])
 @router.get("")
 def list_leaves(month: str | None = None, db: Session = Depends(get_db)):
     return {"rows": leave_service.list_segments(db, month)}
+
+
+@router.get("/queue")
+def print_queue(month: str, db: Session = Depends(get_db)):
+    """待打印队列：与当月相交、已核实且未印的有效版本（默认批量选择）。"""
+    return leave_service.print_queue(db, cal.safe_parse_month(month))
+
+
+@router.post("/print-batch")
+def create_print_batch(payload: PrintBatchIn, db: Session = Depends(get_db)):
+    """建立打印批次（每页三张，保存段号/版本/内容快照）；预览取消导出不记成功。"""
+    return leave_service.create_print_batch(db, payload.segment_ids,
+                                            cal.safe_parse_month(payload.month),
+                                            payload.operator or "林老师")
+
+
+@router.post("/print-batch/{batch_id}/confirm")
+def confirm_print_batch(batch_id: int, payload: BatchConfirmIn, db: Session = Depends(get_db)):
+    """按页确认打印结果：只有对应版本变为已打印；重试同一确认不重复记录。"""
+    return leave_service.confirm_print_batch(db, batch_id, payload.results,
+                                              payload.operator or "林老师")
 
 
 @router.post("")

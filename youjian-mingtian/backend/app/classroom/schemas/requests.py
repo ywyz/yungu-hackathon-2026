@@ -51,6 +51,17 @@ class PrintConfirmIn(BaseModel):
     note: str = ""
 
 
+class PrintBatchIn(BaseModel):
+    month: str
+    segment_ids: list[int]
+    operator: str = ""
+
+
+class BatchConfirmIn(BaseModel):
+    results: list[dict]
+    operator: str = ""
+
+
 class ContactIn(BaseModel):
     outcome: Literal["connected", "not_connected"]
     teacher: str = ""

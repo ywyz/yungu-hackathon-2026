@@ -1,0 +1,18 @@
+﻿{
+    "ok":  true,
+    "id":  1,
+    "status":  "done",
+    "applied":  [
+
+                ],
+    "already_confirmed":  [
+                              {
+                                  "page":  1,
+                                  "result":  "success"
+                              },
+                              {
+                                  "page":  2,
+                                  "result":  "failed"
+                              }
+                          ]
+}

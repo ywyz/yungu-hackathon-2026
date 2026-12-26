@@ -7,7 +7,7 @@ from datetime import date, datetime
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.models import AttendanceRecord, AuditLog, LeaveSegment, PrintRecord
+from app.classroom.models import AttendanceRecord, AuditLog, LeaveSegment, PrintBatch, PrintRecord
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.rules.note_rules import build_note_payload, paginate_notes
 from app.classroom.services import refund_service, sickness_service
@@ -552,18 +552,35 @@ def confirm_print(db: Session, segment_id: int, pages: int, result: str,
     return {"ok": True}
 
 
-def month_notes(db: Session, month: str) -> dict:
-    """按幼儿名册顺序及请假开始日期排列的当月请假条，每页三张。"""
+def _segments_intersecting_month(db: Session, month: str, active_only: bool = True) -> list[LeaveSegment]:
+    """与该月相交（含跨月段）的请假段，按名册顺序与开始日期排列。
+
+    未打印的跨月段应在两个月都能查到同一条。
+    """
     y, m = (int(x) for x in month.split("-"))
-    segments = [s for s in repo.leaves.active_segments(db)
-                if s.start_date.year == y and s.start_date.month == m]
+    workdays = repo.basic.all_workdays(db)
     child_by_id = {c.id: c for c in repo.basic.list_children(db, active_only=False)}
-    segments.sort(key=lambda s: (child_by_id[s.child_id].code, s.start_date))
+    segments = repo.leaves.active_segments(db) if active_only else repo.leaves.all_segments(db)
+    result = []
+    for s in segments:
+        seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
+        if any(d.year == y and d.month == m for d in seg_days):
+            result.append(s)
+    result.sort(key=lambda s: (child_by_id[s.child_id].code, s.start_date, s.code))
+    return result
+
+
+def month_notes(db: Session, month: str) -> dict:
+    """按幼儿名册顺序及请假开始日期排列的当月请假条，每页三张。
+
+    跨月段在两个月各出现一次（同一张条），打印版本全局唯一。
+    """
+    segments = _segments_intersecting_month(db, month, active_only=True)
     classroom = repo.basic.get_classroom(db)
     workdays = repo.basic.all_workdays(db)
     notes = []
     for s in segments:
-        child = child_by_id[s.child_id]
+        child = repo.basic.get_child(db, s.child_id)
         seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
         notes.append(build_note_payload(
             classroom.name if classroom else "", child.code, child.name,
@@ -571,6 +588,187 @@ def month_notes(db: Session, month: str) -> dict:
             len(seg_days), s.content_version,
         ))
     return {"notes": notes, "pages": paginate_notes(notes)}
+
+
+def _note_problems(seg: LeaveSegment, payload: dict) -> list[str]:
+    """资料不全仅拦该条并提示，不能擅填或截断。"""
+    problems = []
+    if not payload.get("teacher"):
+        problems.append("缺少收条老师")
+    if not (payload.get("reason") or "").strip():
+        problems.append("缺少请假原因")
+    if not payload.get("sign_date"):
+        problems.append("缺少落款日期")
+    return problems
+
+
+def print_queue(db: Session, month: str) -> dict:
+    """待打印队列：与当月相交、已核实且未印的有效版本。
+
+    按段编号与内容版本去重；已打印的版本不再入选（前月已印后次月不重复选中）；
+    已撤销或被合并的无效段不作为新单。
+    """
+    segments = _segments_intersecting_month(db, month, active_only=True)
+    classroom = repo.basic.get_classroom(db)
+    workdays = repo.basic.all_workdays(db)
+    rows = []
+    for s in segments:
+        if s.print_status == "printed":
+            continue  # 已印版本不入队
+        child = repo.basic.get_child(db, s.child_id)
+        seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
+        payload = build_note_payload(
+            classroom.name if classroom else "", child.code, child.name,
+            s.code, s.receiver_teacher, s.reason, s.start_date, s.end_date, s.scope,
+            len(seg_days), s.content_version,
+        )
+        problems = _note_problems(s, payload)
+        rows.append({
+            "id": s.id,
+            "segment_id": s.id,
+            "code": s.code,
+            "child_code": child.code,
+            "child_name": child.name,
+            "leave_type": s.leave_type,
+            "reason": s.reason,
+            "start_date": cal.fmt_date(s.start_date),
+            "end_date": cal.fmt_date(s.end_date),
+            "scope_label": SCOPE_LABELS.get(s.scope, s.scope),
+            "content_version": s.content_version,
+            "print_status": s.print_status,
+            "valid": not problems,
+            "problems": problems,
+        })
+    return {"month": month, "rows": rows, "total": len(rows)}
+
+
+def create_print_batch(db: Session, segment_ids: list[int], month: str, operator: str) -> dict:
+    """建立打印批次：每页三张，保存各页段号、内容版本与内容快照。
+
+    预览、取消、导出均不记成功；资料不全的条目仅拦该条并提示，不进批次。
+    """
+    if not segment_ids:
+        raise BizError("请至少选择一张请假条")
+    seen: set[int] = set()
+    chosen: list[LeaveSegment] = []
+    skipped: list[dict] = []
+    queue = print_queue(db, month)["rows"]
+    queue_by_id = {row["id"]: row for row in queue}
+    for sid in segment_ids:
+        if sid in seen:
+            continue  # 同一段同版本去重
+        seen.add(sid)
+        seg = repo.leaves.get_segment(db, sid)
+        if seg is None or not seg.active:
+            raise BizError(f"请假段 {sid} 不存在或已撤销/合并，不能作为新单")
+        row = queue_by_id.get(sid)
+        if row is None:
+            # 不在当月待打队列（已印版本）时不入批次
+            skipped.append({"segment_id": sid, "code": seg.code,
+                            "problems": ["当前版本已打印或不与该月相交"]})
+            continue
+        if not row["valid"]:
+            skipped.append({"segment_id": sid, "code": seg.code, "problems": row["problems"]})
+            continue
+        chosen.append(seg)
+
+    if not chosen:
+        raise BizError("所选请假条均不可打印：" +
+                       "；".join(f"{s['code']}：{'、'.join(s['problems'])}" for s in skipped))
+
+    classroom = repo.basic.get_classroom(db)
+    workdays = repo.basic.all_workdays(db)
+    page_notes = []
+    for seg in chosen:
+        child = repo.basic.get_child(db, seg.child_id)
+        seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+        payload = build_note_payload(
+            classroom.name if classroom else "", child.code, child.name,
+            seg.code, seg.receiver_teacher, seg.reason, seg.start_date, seg.end_date, seg.scope,
+            len(seg_days), seg.content_version,
+        )
+        page_notes.append({
+            "segment_id": seg.id, "code": seg.code,
+            "content_version": seg.content_version, "payload": payload,
+        })
+    pages = [page_notes[i:i + 3] for i in range(0, len(page_notes), 3)]
+    pages_data = [
+        {"page": idx + 1, "result": None, "notes": notes}
+        for idx, notes in enumerate(pages)
+    ]
+    batch = PrintBatch(
+        month=month, created_by=operator,
+        pages_json=json.dumps(pages_data, ensure_ascii=False, default=str),
+        status="pending",
+    )
+    db.add(batch)
+    db.flush()
+    return _batch_view(db, batch, skipped)
+
+
+def _batch_view(db: Session, batch: PrintBatch, skipped: list[dict] | None = None) -> dict:
+    pages_data = json.loads(batch.pages_json or "[]")
+    return {
+        "id": batch.id,
+        "month": batch.month,
+        "created_at": batch.created_at.isoformat(sep=" ", timespec="seconds") if batch.created_at else "",
+        "created_by": batch.created_by,
+        "status": batch.status,
+        "pages": pages_data,
+        "skipped": skipped or [],
+    }
+
+
+def confirm_print_batch(db: Session, batch_id: int, results: list[dict], operator: str) -> dict:
+    """按页确认打印结果：只有对应（且版本未变）的请假条变为已打印。
+
+    重试同一页确认不重复记录；预览旧版本后段已更正时，不能拿旧确认把新版标成已印。
+    """
+    batch = repo.leaves.get_batch(db, batch_id)
+    if batch is None:
+        raise BizError("打印批次不存在")
+    pages_data = json.loads(batch.pages_json or "[]")
+    if not pages_data:
+        raise BizError("该批次没有可确认的页")
+    by_page = {p["page"]: p for p in pages_data}
+
+    applied, skipped = [], []
+    for r in results:
+        page_no = int(r.get("page", 0))
+        result = r.get("result")
+        if page_no not in by_page:
+            raise BizError(f"页码 {page_no} 不在该批次内")
+        if result not in ("success", "failed"):
+            raise BizError("打印结果必须为成功或部分失败")
+        page = by_page[page_no]
+        if page["result"] is not None:
+            skipped.append({"page": page_no, "result": page["result"]})  # 重试同一确认：不重复记录
+            continue
+        page["result"] = result
+        applied.append({"page": page_no, "result": result,
+                       "notes": [n["code"] for n in page["notes"]]})
+        for n in page["notes"]:
+            seg = repo.leaves.get_segment(db, n["segment_id"])
+            if seg is None:
+                continue
+            payload = n.get("payload") or {}
+            db.add(PrintRecord(
+                segment_id=seg.id, printed_by=operator, pages=1,
+                result=result, content_version=n["content_version"],
+                content_json=json.dumps(payload, ensure_ascii=False, default=str),
+                note=f"批次 #{batch_id} 第 {page_no} 页",
+            ))
+            if n["content_version"] == seg.content_version:
+                # 版本未变：随结果更新打印状态；版本已变只留物理打印记录，不改新版状态
+                seg.print_status = "printed" if result == "success" else "unprinted"
+
+    if all(p["result"] is not None for p in pages_data):
+        batch.status = "done"
+    batch.pages_json = json.dumps(pages_data, ensure_ascii=False, default=str)
+    db.flush()
+    # 补打不增请假段或退费：批次确认只影响打印状态
+    return {"ok": True, "id": batch_id, "status": batch.status,
+            "applied": applied, "already_confirmed": skipped}
 
 
 def _mentions_month(payload, month: str) -> bool:

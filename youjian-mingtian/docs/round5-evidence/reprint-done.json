@@ -1,0 +1,23 @@
+﻿{
+    "batch2_pages":  [
+                         "LS-0005",
+                         "LS-0003"
+                     ],
+    "meal_total":  16000,
+    "active_segments":  5,
+    "confirm":  [
+                    {
+                        "page":  1,
+                        "result":  "success",
+                        "notes":  [
+                                      "LS-0005",
+                                      "LS-0003"
+                                  ]
+                    }
+                ],
+    "afterschool_total":  10526,
+    "notes_to_print":  0,
+    "queue_after":  {
+
+                    }
+}

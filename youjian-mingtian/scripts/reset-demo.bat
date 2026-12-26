@@ -1,4 +1,16 @@
 @echo off
-rem ä¸€é”®æ¢å¤åˆå§‹è™šæž„æ¼”ç¤ºæ•°æ®
-powershell -NoProfile -Command "try { Invoke-RestMethod -Uri http://127.0.0.1:8300/api/demo/reset -Method Post -TimeoutSec 20 | ConvertTo-Json -Compress } catch { Write-Output 'æ¢å¤å¤±è´¥ï¼šè¯·å…ˆå¯åŠ¨æœåŠ¡ï¼ˆscripts\start.batï¼‰' }"
-echo å·²è¯·æ±‚æ¢å¤åˆå§‹æ¼”ç¤ºæ•°æ®ï¼ˆä¹Ÿå¯åœ¨ç•Œé¢ä¸­ç‚¹å‡»â€œæ¢å¤åˆå§‹æ¼”ç¤ºæ•°æ®â€ï¼‰
+rem Ò»¼ü»Ö¸´³õÊ¼Ðé¹¹ÑÝÊ¾Êý¾Ý£¨½ö×÷ÓÃÓÚ±¾ÏîÄ¿µÄÑÝÊ¾Êý¾Ý¿â£©
+curl -s -m 20 -X POST http://127.0.0.1:8300/api/demo/reset > "%TEMP%\yjm-reset.json" 2>nul
+if not %errorlevel%==0 goto fail
+findstr /c:"ok" "%TEMP%\yjm-reset.json" >nul
+if not %errorlevel%==0 goto fail
+type "%TEMP%\yjm-reset.json"
+echo ÒÑ»Ö¸´³õÊ¼ÑÝÊ¾Êý¾Ý£¨Ò²¿ÉÔÚ½çÃæÊ×Ò³µã»÷¡¸»Ö¸´³õÊ¼ÑÝÊ¾Êý¾Ý¡¹£©¡£
+del "%TEMP%\yjm-reset.json" >nul 2>nul
+exit /b 0
+
+:fail
+echo [´íÎó] »Ö¸´Ê§°Ü£ºÇëÏÈÆô¶¯·þÎñ£¨scripts\start.bat£©£¬ÔÙÔËÐÐ±¾½Å±¾¡£
+echo        Èô·þÎñÒÑÆô¶¯ÈÔÊ§°Ü£¬Çë²é¿´ scripts\.run\server.log ÖÐºó¶Ë´íÎó¡£
+del "%TEMP%\yjm-reset.json" >nul 2>nul
+exit /b 1
