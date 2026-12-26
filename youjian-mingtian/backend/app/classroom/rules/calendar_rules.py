@@ -1,7 +1,10 @@
 """请假段与园历的日历规则（纯函数）。"""
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
+
+from app.classroom.services.errors import BizError
 
 # 视为缺勤的考勤状态
 ABSENT_STATUSES = {"sick", "personal", "other"}
@@ -11,6 +14,22 @@ PENDING = "pending"
 
 def parse_date(s: str) -> date:
     return date.fromisoformat(s)
+
+
+def safe_parse_date(value, field: str = "日期") -> date:
+    """无效/缺失日期返回 400 而不是 500。"""
+    if not value or not isinstance(value, str):
+        raise BizError(f"{field}不能为空")
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise BizError(f"{field}格式不正确，应为 YYYY-MM-DD（收到：{value}）")
+
+
+def safe_parse_month(value, field: str = "月份") -> str:
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", value or ""):
+        raise BizError(f"{field}格式不正确，应为 YYYY-MM（收到：{value or '空'}）")
+    return value
 
 
 def fmt_date(d: date) -> str:

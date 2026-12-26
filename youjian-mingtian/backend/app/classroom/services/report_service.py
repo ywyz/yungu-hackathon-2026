@@ -12,31 +12,66 @@ from app.classroom.services import refund_service, sickness_service
 from app.classroom.services.errors import BizError
 
 
-def _child_row(child, classroom_name: str) -> dict:
-    return {
-        "child_id": child.id, "child_code": child.code, "child_name": child.name,
-        "gender": child.gender,
-        "birth_date": cal.fmt_date(child.birth_date) if child.birth_date else "",
-        "class_name": classroom_name,
-        "enroll_date": cal.fmt_date(child.enroll_date) if child.enroll_date else "",
-        "status": child.status,
-        "guardian_name": child.guardian_name,
-        "guardian_phone_alias": child.guardian_phone_alias,
-        "payer_name": child.payer_name,
-        "cardholder_alias": child.cardholder_alias,
-        "payment_status": child.payment_status,
-        "afterschool_enrolled": child.afterschool_enrolled,
-        "afterschool_paid": child.afterschool_paid,
-        "insurance_status": child.insurance_status,
-        "refund_account_verified": child.refund_account_verified,
-    }
+def _label(status: str, mapping: dict, default: str) -> str:
+    return mapping.get(status, default)
 
 
-def report_01_to_05(db: Session, code: str) -> dict:
+def report_01_to_05(db: Session, code: str, month: str | None = None) -> dict:
     classroom = repo.basic.get_classroom(db)
     name = classroom.name if classroom else ""
     children = repo.basic.list_children(db, active_only=False)
-    rows = [_child_row(c, name) for c in children]
+    assessments = {}
+    if code == "04" and month:
+        assessments = {a.child_id: a for a in repo.finance.assessments_for(db, month)}
+    rows = []
+    for c in children:
+        if code == "01":
+            rows.append({
+                "child_code": c.code, "child_name": c.name, "gender": c.gender,
+                "birth_date": cal.fmt_date(c.birth_date) if c.birth_date else "",
+                "class_name": name,
+                "enroll_date": cal.fmt_date(c.enroll_date) if c.enroll_date else "",
+                "status_label": _label(c.status, {"active": "在园", "left": "离园", "transferred": "转班"}, c.status),
+            })
+        elif code == "02":
+            rows.append({
+                "child_code": c.code, "child_name": c.name, "gender": c.gender,
+                "birth_date": cal.fmt_date(c.birth_date) if c.birth_date else "",
+                "enroll_date": cal.fmt_date(c.enroll_date) if c.enroll_date else "",
+                "guardian_name": c.guardian_name, "guardian_phone_alias": c.guardian_phone_alias,
+                "payer_name": c.payer_name, "cardholder_alias": c.cardholder_alias,
+            })
+        elif code == "03":
+            rows.append({
+                "child_code": c.code, "child_name": c.name,
+                "payment_label": _label(c.payment_status, {"paid": "已缴费", "pending": "待核", "none": "未登记"}, c.payment_status),
+                "payer_name": c.payer_name, "cardholder_alias": c.cardholder_alias,
+                "account_label": _label(c.refund_account_verified, {"verified": "已核验", "pending": "待核", "unverified": "未核验"}, c.refund_account_verified),
+            })
+        elif code == "04":
+            a = assessments.get(c.id)
+            if not c.afterschool_enrolled:
+                assess_label, assess_count = "未参加晚托", None
+            elif not c.afterschool_paid:
+                assess_label, assess_count = "已报名未缴费", None
+            elif a is None:
+                assess_label, assess_count = "已缴费未核定", None
+            elif a.zero_confirmed:
+                assess_label, assess_count = "已确认零次", 0
+            else:
+                assess_label, assess_count = f"已核定 {a.count} 次", a.count
+            rows.append({
+                "child_code": c.code, "child_name": c.name,
+                "enrolled_label": "已报名" if c.afterschool_enrolled else "未报名",
+                "paid_label": "已缴费" if c.afterschool_paid else "未缴费",
+                "assess_label": assess_label, "assess_count": assess_count,
+            })
+        elif code == "05":
+            rows.append({
+                "child_code": c.code, "child_name": c.name, "gender": c.gender,
+                "insurance_label": "已登记" if c.insurance_status == "registered" else "未登记",
+                "guardian_name": c.guardian_name,
+            })
     return {"code": code, "rows": rows, "class_name": name}
 
 
@@ -137,7 +172,7 @@ def report_11(db: Session, month: str | None = None,
 def build_report(db: Session, code: str, month: str,
                  from_d: str | None = None, to_d: str | None = None) -> dict:
     if code in ("01", "02", "03", "04", "05"):
-        return report_01_to_05(db, code)
+        return report_01_to_05(db, code, month)
     if code == "06":
         return report_06(db, month)
     if code == "07":

@@ -16,6 +16,7 @@ from app.classroom.services.errors import BizError
 def day_view(db: Session, d: date) -> dict:
     classroom = repo.basic.get_classroom(db)
     workdays = repo.basic.all_workdays(db)
+    is_workday = d in workdays
     cal_day = next((cd for cd in repo.basic.month_calendar_days(db, d.year, d.month) if cd.date == d), None)
     confirmation = repo.basic.get_day_confirmation(db, d)
     confirmed = confirmation is not None
@@ -27,12 +28,16 @@ def day_view(db: Session, d: date) -> dict:
     for c in children:
         r = recs.get(c.id)
         am, pm = (r.am_status, r.pm_status) if r else (None, None)
-        category = classify_child_day(am, pm, confirmed)
-        sick = has_sick(am, pm)
-        counts["expected"] += 1
-        counts[category] += 1
-        if sick:
-            counts["sick"] += 1
+        if is_workday:
+            category = classify_child_day(am, pm, confirmed)
+            sick = has_sick(am, pm)
+            counts["expected"] += 1
+            counts[category] += 1
+            if sick:
+                counts["sick"] += 1
+        else:
+            # 休息日、休园日或非园历日期不计应到人数
+            category, sick = "closed", False
         rows.append({
             "child_id": c.id, "child_code": c.code, "child_name": c.name, "gender": c.gender,
             "am": am, "pm": pm, "category": category, "sick": sick,
@@ -41,7 +46,8 @@ def day_view(db: Session, d: date) -> dict:
     return {
         "date": cal.fmt_date(d),
         "day_code": cal_day.day_code if cal_day else "",
-        "is_workday": d in workdays,
+        "is_workday": is_workday,
+        "day_note": (cal_day.note if cal_day else "") or ("" if is_workday else "非园历日期，请先核对"),
         "confirmed": confirmed,
         "confirmed_by": confirmation.confirmed_by if confirmation else "",
         "confirmed_at": confirmation.confirmed_at.isoformat(sep=" ", timespec="seconds") if confirmation else "",
@@ -54,7 +60,7 @@ def day_view(db: Session, d: date) -> dict:
 
 
 def register_exception(db: Session, payload: dict, operator: str) -> dict:
-    d = cal.parse_date(payload["date"])
+    d = cal.safe_parse_date(payload.get("date"), "考勤日期")
     if d not in repo.basic.all_workdays(db):
         raise BizError(f"{cal.fmt_date(d)} 不是工作日，无需登记考勤")
     child = repo.basic.get_child(db, payload["child_id"])

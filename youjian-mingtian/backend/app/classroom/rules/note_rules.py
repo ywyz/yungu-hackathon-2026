@@ -1,7 +1,14 @@
 """请假条内容构建（纯函数）。A4 竖版每页三张。"""
 from __future__ import annotations
 
+from datetime import date
+
 from app.classroom.rules.calendar_rules import fmt_date, natural_day_before
+
+
+def _cn(d: date) -> str:
+    """教师习惯的日期表达：9月25日。"""
+    return f"{d.month}月{d.day}日"
 
 
 def build_note_payload(classroom_name: str, child_code: str, child_name: str,
@@ -10,18 +17,22 @@ def build_note_payload(classroom_name: str, child_code: str, child_name: str,
                        content_version: int = 1) -> dict:
     """生成一张请假条的填充内容。
 
-    - 天数显示完整请假天数，不扣除首日；半天请假显示 0.5 天；
+    - 天数显示完整请假天数，不扣除首日；半天请假显示 0.5 天并标明上午或下午；
+    - 单独一天只写一个日期，不重复两次；
     - 落款日期 = 整段请假首日的前一个自然日；
     - 请假人签字处留空（由前端排版呈现）。
     """
     if scope == "full":
         days_text = str(seg_days_count)
-        range_text = f"{fmt_date(start_date)} 至 {fmt_date(end_date)}"
+        if start_date == end_date:
+            range_text = _cn(start_date)
+        else:
+            range_text = f"{_cn(start_date)}至{_cn(end_date)}"
         scope_text = ""
     else:
         half = "上午" if scope == "am" else "下午"
         days_text = "0.5"
-        range_text = f"{fmt_date(start_date)}（{half}）"
+        range_text = f"{_cn(start_date)}（{half}）"
         scope_text = half
 
     return {

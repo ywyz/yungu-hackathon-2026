@@ -7,6 +7,7 @@ from app.classroom.db import get_db
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.schemas.requests import ContactIn
 from app.classroom.services import sickness_service
+from app.classroom.services.errors import BizError
 
 router = APIRouter(prefix="/sickness", tags=["sickness"])
 
@@ -14,8 +15,12 @@ router = APIRouter(prefix="/sickness", tags=["sickness"])
 @router.get("")
 def list_sickness(month: str | None = None, date_from: str | None = None,
                   date_to: str | None = None, db: Session = Depends(get_db)):
-    fd = cal.parse_date(date_from) if date_from else None
-    td = cal.parse_date(date_to) if date_to else None
+    fd = cal.safe_parse_date(date_from, "开始日期") if date_from else None
+    td = cal.safe_parse_date(date_to, "结束日期") if date_to else None
+    if fd is not None and td is not None and td < fd:
+        raise BizError("结束日期不能早于开始日期")
+    if month:
+        cal.safe_parse_month(month)
     return sickness_service.list_view(db, fd, td, month)
 
 

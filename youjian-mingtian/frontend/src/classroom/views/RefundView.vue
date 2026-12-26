@@ -57,7 +57,7 @@
                 <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
               </template>
             </el-table-column>
-            <el-table-column label="金额（基数 ￥{{ fmtCents(data.config.care_base_cents) }}）" width="150">
+            <el-table-column :label="`退费金额（基数 ￥${fmtCents(data.config.care_base_cents)}）`" width="150">
               <template #default="{ row }">
                 <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
               </template>
@@ -90,7 +90,7 @@
             <el-table-column label="晚托请假次数" width="110">
               <template #default="{ row }">{{ row.count ?? "—" }}</template>
             </el-table-column>
-            <el-table-column label="退费（￥{{ fmtCents(data.config.afterschool_fee_cents) }} × 次数 ÷ {{ data.config.workdays }} 工作日）" min-width="260">
+            <el-table-column :label="`退费（￥${fmtCents(data.config.afterschool_fee_cents)} × 次数 ÷ ${data.config.workdays} 个工作日）`" min-width="260">
               <template #default="{ row }">
                 <span class="money">￥{{ fmtCents(row.amount_cents) }}</span>
               </template>
@@ -209,6 +209,12 @@ async function submitAssess(): Promise<void> {
 }
 
 onMounted(() => {
+  // 支持 ?tab=care|afterschool|meal 直达指定页签（演示与核对用）
+  const q = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+  const wanted = q.get("tab");
+  if (wanted && ["meal", "care", "afterschool"].includes(wanted)) {
+    tab.value = wanted;
+  }
   void load();
 });
 </script>

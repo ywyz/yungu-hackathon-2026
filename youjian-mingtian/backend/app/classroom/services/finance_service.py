@@ -83,7 +83,8 @@ def update_month_config(db: Session, month: str, payload: dict, operator: str) -
 
 def update_calendar_day(db: Session, day_str: str, is_workday: bool) -> dict:
     from app.classroom.models import CalendarDay
-    d = __import__("datetime").date.fromisoformat(day_str)
+    from app.classroom.rules.calendar_rules import safe_parse_date
+    d = safe_parse_date(day_str, "园历日期")
     cd = db.scalar(__import__("sqlalchemy").select(CalendarDay).where(CalendarDay.date == d))
     if cd is None:
         cd = CalendarDay(date=d, is_workday=is_workday)

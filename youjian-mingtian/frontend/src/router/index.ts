@@ -12,6 +12,8 @@ const router = createRouter({
     { path: "/refund", component: () => import("../classroom/views/RefundView.vue") },
     { path: "/tables", component: () => import("../classroom/views/TablesView.vue") },
     { path: "/settings", component: () => import("../classroom/views/SettingsView.vue") },
+    // 独立打印路由：无头浏览器 / PDF 导出使用
+    { path: "/print/:kind", component: () => import("../classroom/views/PrintStandaloneView.vue") },
   ],
 });
 

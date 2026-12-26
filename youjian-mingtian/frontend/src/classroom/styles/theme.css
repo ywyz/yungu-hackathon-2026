@@ -120,22 +120,19 @@ body {
 
 .table-note { font-size: 12px; color: var(--yjm-sub); margin-top: 8px; }
 
-/* ── A4 打印版式 ── */
+/* ── A4 打印版式（独立打印层，脱离抽屉与滚动容器） ── */
 .a4-page {
   width: 210mm;
-  min-height: 297mm;
+  /* 略小于 297mm，避免像素取整溢出产生空白页；卡槽同步缩小 */
+  height: 296.5mm;
   background: #fff;
-  margin: 0 auto 16px;
+  box-sizing: border-box;
   padding: 10mm 15mm;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
   position: relative;
-}
-.a4-landscape {
-  width: 297mm;
-  min-height: 210mm;
+  overflow: hidden;
 }
 .note-slot {
-  height: 92.3mm;
+  height: 92mm;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -143,8 +140,11 @@ body {
   padding: 0 8mm;
   page-break-inside: avoid;
   break-inside: avoid;
+  box-sizing: border-box;
 }
 .note-slot:last-child { border-bottom: none; }
+.note-slot-blank { border-bottom: 1px dashed #e5e5e5; }
+.note-slot-blank:last-child { border-bottom: none; }
 
 .note-title {
   font-family: "SimSun", serif;
@@ -158,6 +158,7 @@ body {
   font-size: 15pt;
   line-height: 2.1;
 }
+.note-salutation { text-align: left; margin: 0; }
 .note-sign {
   font-family: "SimSun", serif;
   font-size: 15pt;
@@ -165,36 +166,71 @@ body {
   margin-top: 6mm;
   line-height: 2;
 }
+.note-sign p { margin: 0; }
 
 .print-doc-title { text-align: center; font-weight: 700; margin-bottom: 8px; }
-.print-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--yjm-sub); margin-bottom: 8px; }
+.print-meta { display: flex; justify-content: space-between; font-size: 12px; color: #7b8a80; margin-bottom: 8px; }
 
-/* ── 打印：仅输出 .print-area ── */
-@media print {
-  @page { size: A4 portrait; margin: 0; }
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area {
-    position: absolute;
-    left: 0; top: 0;
-    width: 100%;
-    margin: 0;
-  }
-  .print-area .a4-page { box-shadow: none; margin: 0 auto; page-break-after: always; }
-  .print-area .a4-page:last-child { page-break-after: auto; }
+/* 表格打印页：@page 已带边距，页面容器不再设宽高 */
+.table-print-page { page-break-after: always; }
+.table-print-page:last-child { page-break-after: auto; }
+
+.print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5pt;
+  table-layout: fixed;
 }
-/* 横向打印（11 号表）：由 printArea 工具动态注入 @page 覆盖 */
-
-.demo-badge { margin-left: 8px; }
-
-/* 病缺登记表（A4 横向） */
-.sickness-print-table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
-.sickness-print-table th, .sickness-print-table td {
+.print-table thead { display: table-header-group; }
+.print-table th, .print-table td {
   border: 1px solid #333;
   padding: 5px 6px;
   text-align: center;
+  word-break: break-all;
 }
-.sickness-print-table th { background: #eef4ee; font-weight: 600; }
+.print-table th { background: #eef4ee; font-weight: 600; }
+.print-table tr { page-break-inside: avoid; }
+.print-table-total td { font-weight: 600; background: #f5f3ec; }
+.print-sign-area {
+  margin-top: 12mm;
+  display: flex;
+  justify-content: space-around;
+  page-break-inside: avoid;
+}
+
+/* 独立打印层：屏幕上隐藏，打印时替换整个应用 */
+#yjm-print-layer { display: none; }
+body.yjm-print-standalone #yjm-print-layer { display: block; }
+
+@media screen {
+  .a4-page, body.yjm-print-standalone .table-print-page {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    margin: 0 auto 16px;
+  }
+  body.yjm-print-standalone .table-print-page {
+    background: #fff;
+    padding: 12mm 15mm;
+    width: 210mm;
+    box-sizing: border-box;
+    min-height: 297mm;
+  }
+  body.yjm-print-standalone #app { display: none; }
+}
+
+@media print {
+  #app { display: none !important; }
+  #yjm-print-layer { display: block !important; }
+  .a4-page, .table-print-page {
+    margin: 0;
+    box-shadow: none;
+    background: #fff;
+  }
+  .a4-page { page-break-after: always; }
+  .a4-page:last-child { page-break-after: auto; }
+  body, html { margin: 0; padding: 0; }
+}
+
+.demo-badge { margin-left: 8px; }
 
 .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .month-cell {

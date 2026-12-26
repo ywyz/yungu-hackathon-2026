@@ -46,18 +46,19 @@ def update_classroom(payload: ClassroomIn, db: Session = Depends(get_db)):
 
 @router.get("/month-config")
 def get_month_config(month: str, db: Session = Depends(get_db)):
-    return finance_service.get_month_config(db, month)
+    return finance_service.get_month_config(db, cal.safe_parse_month(month))
 
 
 @router.put("/month-config")
 def update_month_config(month: str, payload: MonthConfigIn, db: Session = Depends(get_db)):
-    return finance_service.update_month_config(db, month, payload.model_dump(exclude={"operator"}, exclude_none=True),
+    return finance_service.update_month_config(db, cal.safe_parse_month(month),
+                                               payload.model_dump(exclude={"operator"}, exclude_none=True),
                                                payload.operator or "林老师")
 
 
 @router.get("/calendar")
 def calendar(month: str, db: Session = Depends(get_db)):
-    return attendance_service.month_view(db, month)
+    return attendance_service.month_view(db, cal.safe_parse_month(month))
 
 
 @router.put("/calendar-day")

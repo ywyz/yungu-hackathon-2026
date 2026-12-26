@@ -137,7 +137,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post, put } from "../api/client";
 import type { ChildRow, NotePayload, PrintHistoryRow, SegmentView } from "../types";
 import LeaveNotePreview from "../components/LeaveNotePreview.vue";
-import { printArea } from "../utils/print";
+import { requestPrint } from "../utils/print";
 import { store } from "../store";
 
 const segments = ref<SegmentView[]>([]);
@@ -223,8 +223,16 @@ async function openNote(row: SegmentView): Promise<void> {
   noteVisible.value = true;
 }
 
-function printNote(): void {
-  printArea(false);
+async function printNote(): Promise<void> {
+  if (!noteData.value) return;
+  // 打印前重新取数，避免预览后业务更正导致打印旧内容
+  try {
+    const fresh = await get<NotePayload>(`/leaves/${noteTarget.value?.id}/note`);
+    noteData.value = fresh;
+    await requestPrint({ kind: "notes", notes: [fresh] });
+  } catch (e) {
+    ElMessage.error(`打印已取消：${(e as Error).message}`);
+  }
 }
 
 async function submitPrint(): Promise<void> {

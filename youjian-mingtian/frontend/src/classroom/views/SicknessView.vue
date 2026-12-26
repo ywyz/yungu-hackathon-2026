@@ -8,7 +8,7 @@
         <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
           start-placeholder="开始日期" end-placeholder="结束日期" style="width: 260px;" @change="load" />
         <el-button @click="setMonth">本月（演示月）</el-button>
-        <el-button @click="printVisible = true; loadPrint()" :disabled="!rows.length">打印预览（A4 横向）</el-button>
+        <el-button @click="printVisible = true" :disabled="!rows.length">打印预览（A4 横向）</el-button>
       </div>
       <div class="stat-row" style="margin-top: 12px;" v-if="stats">
         <StatCard label="病缺幼儿" :value="stats.children" />
@@ -108,43 +108,24 @@
     </el-dialog>
 
     <el-dialog v-model="printVisible" title="因病缺勤追踪登记表（11 号 · A4 横向）" width="90%" top="4vh">
-      <div class="print-area" v-if="printRows.length">
-        <div class="a4-page a4-landscape">
-          <div class="print-doc-title">因病缺勤追踪登记表</div>
-          <div class="print-meta">
-            <span>班级：{{ printRows[0]?.class_name }}</span>
-            <span>{{ range?.[0] }} ~ {{ range?.[1] }}</span>
-            <span>虚构演示数据</span>
-          </div>
-          <table class="sickness-print-table">
-            <thead>
-              <tr>
-                <th>B 日期</th><th>C 班级</th><th>D 幼儿姓名</th><th>E 性别</th>
-                <th>F 缺勤原因</th><th>G 是否就医</th><th>H 目前状况</th>
-                <th>I 家长姓名</th><th>J 电访老师</th><th>K 备注</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="r in printRows" :key="r.id">
-                <td>{{ r.date }}</td>
-                <td>{{ r.class_name }}</td>
-                <td>{{ r.child_name }}</td>
-                <td>{{ r.gender }}</td>
-                <td>{{ r.reason }}</td>
-                <td>{{ r.medical_status === "unknown" ? "" : r.medical_display }}</td>
-                <td>{{ r.current_condition }}</td>
-                <td>{{ r.parent_name }}</td>
-                <td>{{ r.caller_teacher }}</td>
-                <td>{{ r.remark }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p class="muted" style="margin-top: 8px;">是否就医未知时打印留空（待核）；电访记录更正不影响考勤、请假条、月报与退费。</p>
-        </div>
-      </div>
+      <el-table :data="rows" size="small" border v-if="rows.length">
+        <el-table-column prop="date" label="B 日期" width="95" />
+        <el-table-column prop="class_name" label="C 班级" width="85" />
+        <el-table-column prop="child_name" label="D 幼儿姓名" width="95" />
+        <el-table-column prop="gender" label="E 性别" width="55" />
+        <el-table-column prop="reason" label="F 缺勤原因" min-width="120" />
+        <el-table-column label="G 是否就医" width="85">
+          <template #default="{ row }">{{ row.medical_display }}</template>
+        </el-table-column>
+        <el-table-column prop="current_condition" label="H 目前状况" min-width="120" />
+        <el-table-column prop="parent_name" label="I 家长姓名" width="105" />
+        <el-table-column prop="caller_teacher" label="J 电访老师" width="85" />
+        <el-table-column prop="remark" label="K 备注" min-width="95" />
+      </el-table>
+      <p class="muted" v-else>当前范围内没有病缺登记行。</p>
       <template #footer>
         <el-button @click="printVisible = false">取消（不标记）</el-button>
-        <el-button type="primary" @click="printArea(true)">打印 / 另存为 PDF</el-button>
+        <el-button type="primary" :disabled="!rows.length" @click="printCurrent">打印 / 另存为 PDF（A4 横向 B-K）</el-button>
       </template>
     </el-dialog>
   </div>
@@ -156,7 +137,8 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post } from "../api/client";
 import type { ContactLogRow, SicknessList, SicknessRow } from "../types";
 import StatCard from "../components/StatCard.vue";
-import { printArea } from "../utils/print";
+import { requestPrint } from "../utils/print";
+import { sicknessPrintJob } from "../utils/printJobs";
 import { store } from "../store";
 
 const rows = ref<SicknessRow[]>([]);
@@ -167,7 +149,6 @@ const contactTarget = ref<SicknessRow | null>(null);
 const historyVisible = ref(false);
 const historyRows = ref<ContactLogRow[]>([]);
 const printVisible = ref(false);
-const printRows = ref<SicknessRow[]>([]);
 
 const contactForm = ref({
   outcome: "connected" as "connected" | "not_connected",
@@ -186,7 +167,11 @@ async function load(): Promise<void> {
 
 function setMonth(): void {
   const focus = store.meta?.demo_focus_date ?? "2026-09-25";
-  range.value = [`${focus.slice(0, 7)}-01`, `${focus.slice(0, 7)}-31`];
+  const [y, m] = focus.slice(0, 7).split("-").map(Number);
+  // 月末按实际月份计算（覆盖 28/29/30/31 天及闰年 2 月）
+  const lastDay = new Date(y, m, 0).getDate();
+  const mm = String(m).padStart(2, "0");
+  range.value = [`${y}-${mm}-01`, `${y}-${mm}-${String(lastDay).padStart(2, "0")}`];
   void load();
 }
 
@@ -227,11 +212,21 @@ async function confirmReturn(row: SicknessRow): Promise<void> {
   await load();
 }
 
-async function loadPrint(): Promise<void> {
-  printRows.value = rows.value;
+async function printCurrent(): Promise<void> {
+  try {
+    // 打印前实时取数，加载失败即中止，不打印旧数据
+    await requestPrint(await sicknessPrintJobFromRange());
+  } catch (e) {
+    ElMessage.error(`打印已取消：${(e as Error).message}`);
+  }
+}
+
+async function sicknessPrintJobFromRange() {
+  const month = (range.value?.[0] ?? "2026-09-01").slice(0, 7);
+  return sicknessPrintJob(month);
 }
 
 onMounted(() => {
-  void load();
+  setMonth();
 });
 </script>

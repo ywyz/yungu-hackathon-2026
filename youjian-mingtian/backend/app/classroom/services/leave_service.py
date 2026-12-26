@@ -194,8 +194,10 @@ def create_segment(db: Session, payload: dict, operator: str) -> LeaveSegment:
     leave_type = payload.get("leave_type", "personal")
     if leave_type not in ("sick", "personal", "other"):
         raise BizError("请假类型不合法")
-    start = cal.parse_date(payload["start"])
-    end = cal.parse_date(payload["end"]) if scope == "full" else start
+    start = cal.safe_parse_date(payload.get("start"), "请假开始日期")
+    end = cal.safe_parse_date(payload.get("end"), "请假结束日期") if scope == "full" else start
+    if scope == "full" and end < start:
+        raise BizError("请假结束日期不能早于开始日期")
     return upsert_leave(db, child, start, end, scope, leave_type,
                         payload.get("reason", ""), payload.get("receiver", ""), operator)
 
@@ -206,7 +208,7 @@ def extend_segment(db: Session, segment_id: int, new_end: str, operator: str) ->
         raise BizError("请假段不存在")
     if seg.scope != "full":
         raise BizError("半天请假暂不支持续假，请登记新的请假")
-    new_end_d = cal.parse_date(new_end)
+    new_end_d = cal.safe_parse_date(new_end, "续假结束日期")
     if new_end_d < seg.end_date:
         raise BizError("续假结束日期不能早于当前结束日期（提前返园请通过考勤更正处理）")
     child = repo.basic.get_child(db, seg.child_id)

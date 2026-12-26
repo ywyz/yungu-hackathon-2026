@@ -223,12 +223,37 @@ function brief(json: string): string {
   }
 }
 
+/** 本地时区安全格式化，避免 toISOString 的 UTC 偏移改变教师选择的日期 */
+function localISO(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
+}
+
+/** 各月园历的工作日集合：日期选择器按园历本地日期禁用非工作日 */
+const workdaySets = ref(new Map<string, Set<string>>());
+
+async function loadAllCalendars(): Promise<void> {
+  const monthsList = store.meta?.months ?? [];
+  const map = new Map<string, Set<string>>();
+  for (const m of monthsList) {
+    try {
+      const data = await get<{ days: MonthViewDay[] }>(`/attendance/month?month=${m}`);
+      map.set(m, new Set(data.days.filter((d) => d.is_workday).map((d) => d.date)));
+    } catch {
+      map.set(m, new Set());
+    }
+  }
+  workdaySets.value = map;
+}
+
 function disabledDate(d: Date): boolean {
-  const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  if (!store.meta?.months.includes(monthKey)) return true;
-  const iso = d.toISOString().slice(0, 10);
-  const cell = monthDays.value.find((x) => x.date === iso);
-  return cell ? !cell.is_workday : false;
+  const iso = localISO(d);
+  const monthKey = iso.slice(0, 7);
+  const set = workdaySets.value.get(monthKey);
+  if (!set) return true; // 未知园历月份不提供选择
+  return !set.has(iso);
 }
 
 async function loadDay(): Promise<void> {
@@ -290,6 +315,7 @@ async function openDetail(row: AttendanceRow): Promise<void> {
 
 onMounted(async () => {
   date.value = store.meta?.demo_focus_date ?? "2026-09-25";
+  await loadAllCalendars();
   await loadMonth();
   await loadDay();
 });

@@ -15,12 +15,12 @@ router = APIRouter(prefix="/attendance", tags=["attendance"])
 
 @router.get("/day")
 def day(date: str, db: Session = Depends(get_db)):
-    return attendance_service.day_view(db, cal.parse_date(date))
+    return attendance_service.day_view(db, cal.safe_parse_date(date, "考勤日期"))
 
 
 @router.get("/month")
 def month(month: str, db: Session = Depends(get_db)):
-    return attendance_service.month_view(db, month)
+    return attendance_service.month_view(db, cal.safe_parse_month(month))
 
 
 @router.post("/exception")
@@ -34,14 +34,14 @@ def exception(payload: ExceptionIn, db: Session = Depends(get_db)):
 def confirm(payload: ConfirmIn, db: Session = Depends(get_db)):
     classroom = repo.basic.get_classroom(db)
     operator = payload.operator or (classroom.teacher_name if classroom else "")
-    return attendance_service.confirm_rest(db, cal.parse_date(payload.date), operator)
+    return attendance_service.confirm_rest(db, cal.safe_parse_date(payload.date, "确认日期"), operator)
 
 
 @router.get("/audit")
 def audit(month: str, db: Session = Depends(get_db)):
-    return {"rows": audit_list(db, month)}
+    return {"rows": audit_list(db, cal.safe_parse_month(month))}
 
 
 @router.get("/child/{child_id}")
 def child_detail(child_id: int, month: str, db: Session = Depends(get_db)):
-    return attendance_service.child_month_detail(db, child_id, month)
+    return attendance_service.child_month_detail(db, child_id, cal.safe_parse_month(month))

@@ -1,5 +1,6 @@
 <template>
-  <el-container class="app-shell">
+  <router-view v-if="isPrintRoute" />
+  <el-container v-else class="app-shell">
     <el-aside width="216px" class="app-aside">
       <div class="brand">
         <div class="brand-name">幼见明天</div>
@@ -44,6 +45,7 @@ import { store, loadMeta } from "../store";
 
 const route = useRoute();
 const meta = computed(() => store.meta);
+const isPrintRoute = computed(() => route.path.startsWith("/print"));
 
 onMounted(() => {
   if (!store.meta) void loadMeta();

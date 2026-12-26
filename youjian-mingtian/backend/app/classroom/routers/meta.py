@@ -37,7 +37,8 @@ def meta(db: Session = Depends(get_db)):
 @router.get("/overview")
 def overview(date: str | None = None, db: Session = Depends(get_db)):
     from app.classroom.services import demo_service
-    d = cal.parse_date(date) if date else demo_service.focus_date(db)
+    from app.classroom.rules.calendar_rules import safe_parse_date
+    d = safe_parse_date(date, "查询日期") if date else demo_service.focus_date(db)
     return overview_service.overview(db, d)
 
 
