@@ -1,4 +1,4 @@
-// node make-portable.cjs — inline the four local assets for offline use on another computer.
+// node make-portable.cjs — inline the local assets for offline use on another computer.
 const fs=require('node:fs');
 const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');

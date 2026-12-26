@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
-  <title>纸上奇遇 · 剪线跟随实验</title>
+  <title>纸上奇遇 · 折纸与剪纸实验</title>
   <style>
 :root{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:#1b3332;background:#f4f6f4;--teal:#086e60;--soft:#627675;--border:#dee5e1;--tint:#e8f5f0;--orange:#ff733c;font-synthesis:none}
 *{box-sizing:border-box}
@@ -112,6 +112,42 @@ dialog p{color:#425455}
 @media(max-width:930px){.workspace{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr}.guide{margin-top:12px}.intro{gap:12px}.intro p{font-size:14px}.actions button{padding:0 12px}.brand span{display:none}.wrap{width:94vw}.intro p{max-width:380px}.bar{height:58px}}
 @media(max-width:680px){.wrap{width:92vw}.brand{font-size:18px;gap:4px}.brand svg{width:32px}.local{display:none}.intro{padding:18px 0}.actions{width:100%;gap:9px}.actions button{flex:1}.topline{padding:7px 6px;min-height:49px}#sources{gap:0}#sources button{padding:0 9px;font-size:13px;gap:4px}#sources .icon{display:none}.expand{min-width:28px;margin-left:0}.transport{gap:6px;padding:7px 9px;font-size:12px}.caption{font-size:12px}.sourceLabel,#status,#prompt{font-size:11px;padding:4px 7px}.sourceLabel{left:8px;top:8px}#status{top:8px;right:8px}#prompt{bottom:5px}aside,ol{grid-template-columns:1fr}.panel{border-radius:15px}.settings,.results{padding:14px 17px}.guide{padding:17px}ol{gap:15px}.patterns button{flex-direction:row}.patterns .icon{width:21px;height:21px}}
 @media(max-width:368px){#sources button{padding:0 6px}#again{display:none}#liveSource{padding-left:5px}.patterns{gap:6px}.bar .plain{font-size:13px}}
+.modes,.colors,#foldSources,.expect{display:flex;align-items:center}
+.modes{background:#f2f5f3;gap:4px;border-radius:12px;padding:4px}
+.modes button{color:var(--soft);padding:0 15px}
+.modes [aria-pressed=true]{color:var(--teal);background:white;box-shadow:0 1px 4px #112e2824;border-radius:9px}
+#foldSources{gap:12px;flex:1}
+.colors{gap:4px}
+.colors button{padding:0 12px;min-height:35px;color:#596764}
+.colors button:before{content:"";height:15px;width:15px;border-radius:5px;background:#ec8eaf;border:1px solid #0001}
+.colors [data-color=cream]:before{background:#f5e1a6}
+.colors button[aria-pressed=true]{background:#eef3f0;color:#123d36}
+#scenario{color:#34564e;border:1px solid #dee5e1;border-radius:9px;background:#fff;font:inherit;font-size:13px;height:34px;padding:0 6px;cursor:pointer}
+#foldOptions .patterns{gap:6px;margin:11px 0}
+#foldOptions button{padding:9px 0 8px}
+#foldOptions button svg{width:39px;height:28px;stroke:currentColor;fill:none;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
+#foldOptions button path:first-of-type{fill:currentColor;opacity:.14;stroke:none}
+#foldOptions button path:last-of-type{stroke-width:2;stroke:#d56238}
+.expect{padding:11px 12px;gap:13px;border:1px solid #e4eae7;border-radius:12px}
+.expect svg{width:30%;max-height:68px}
+.expect p{font-size:13px;line-height:1.55;margin-top:3px}
+.expect h3{font-weight:650}
+#speakRow{margin-top:12px}
+#status[data-mode=matched]{background:#086e60;color:white}
+#status[data-mode=matched]:before{background:#7efac0}
+#status[data-mode=mismatch]{background:#ffebda;color:#8e3913}
+#tip{min-height:1.6em}
+@media(max-width:1000px){.brand span{display:none}.modes button{padding:0 9px}.local{display:none}}
+@media(max-width:680px){.bar{height:auto;flex-wrap:wrap;padding:8px 0 10px;row-gap:5px}.modes{order:3;width:100%}.modes button{flex:1}#foldSources{gap:4px;justify-content:space-between}.colors button{font-size:12px;min-height:30px;padding:0 6px;gap:5px}.colors button:before{width:11px;height:11px}#scenario{font-size:12px;padding:0 2px;height:30px}#foldOptions button{flex-direction:column}#foldOptions button svg{width:32px;height:23px}.topline{gap:1px}}
+@media(max-width:370px){.colors button{padding:0 4px;gap:3px}#scenario{width:83px}}
+@media(min-width:931px) and (max-height:820px){
+  .bar{height:54px}.intro{padding:14px 0}h1{font-size:25px}.intro p{font-size:14px;margin-top:3px}
+  .topline{padding:7px 14px;min-height:46px}.caption{padding:10px 14px}
+  .settings,.results{padding:12px 17px}aside{gap:12px}
+  #foldOptions .patterns,.sample{margin:8px 0}.toggle{padding-top:9px}#speakRow{margin-top:9px}
+  .expect{padding:8px 11px}.expect svg{max-height:55px}dl{row-gap:9px;padding:8px 0 12px}
+  #quality{padding-top:9px}
+}
 
 </style>
 </head>
@@ -121,6 +157,10 @@ dialog p{color:#425455}
     <svg viewBox="0 0 42 40" width="40" height="40" aria-hidden="true"><path d="m2 3 37 9-23 25Z" fill="#157567"/><path d="M2 3 26 18 39 12Z" fill="#69c0aa"/><path d="M2 3 16 37 14 18Z" fill="#f78a58"/><path d="M16 37 26 18 14 18Z" fill="#104b45"/></svg>
     纸上奇遇<span>手工实验室</span>
   </div>
+  <nav class="modes" aria-label="实验模式">
+    <button class="plain" id="foldMode" aria-pressed="true"><i data-icon="fold"></i>折纸验证</button>
+    <button class="plain" id="cutMode" aria-pressed="false"><i data-icon="cut"></i>剪纸验证</button>
+  </nav>
   <div class="tools">
     <span class="local"><i data-icon="shield"></i>画面仅在本机处理</span>
     <button class="plain" id="help"><i data-icon="help"></i>使用说明</button>
@@ -128,7 +168,7 @@ dialog p{color:#425455}
 </div></header>
 <main class="wrap">
   <div class="intro">
-    <div><h1>剪线跟随实验</h1><p>转动一张普通彩纸，看看剪线能否跟住同一个角。</p></div>
+    <div><h1 id="title">长方形折纸实验</h1><p id="subtitle">选一种折法，跟着箭头折，再把纸放平看看结果。</p></div>
     <div class="actions">
       <input type="file" id="file" accept="video/*" hidden>
       <button id="import"><i data-icon="upload"></i>导入视频</button>
@@ -139,7 +179,16 @@ dialog p{color:#425455}
   <div class="workspace">
     <section class="panel experiment" aria-label="跟随画面">
       <div class="topline">
-        <div id="sources" role="group" aria-label="合成片段">
+        <div id="foldSources">
+          <div role="group" aria-label="样片纸色" class="colors">
+            <button class="plain" data-color="pink" aria-pressed="true">粉红纸</button>
+            <button class="plain" data-color="cream" aria-pressed="false">米黄纸</button>
+          </div>
+          <select id="scenario" aria-label="样片动作">
+            <option value="correct">按示范折</option><option value="third">只折三分之一</option><option value="cover">遮挡再移开</option>
+          </select>
+        </div>
+        <div id="sources" hidden role="group" aria-label="合成片段">
           <button data-scene="main" class="plain" aria-pressed="true"><i data-icon="cut"></i>边转边剪</button>
           <button data-scene="spin" class="plain" aria-pressed="false"><i data-icon="rotate"></i>转一圈</button>
           <button data-scene="loss" class="plain" aria-pressed="false"><i data-icon="hand"></i>遮挡测试</button>
@@ -167,33 +216,52 @@ dialog p{color:#425455}
           <button class="plain" id="exit" hidden aria-label="退出全屏"><i data-icon="full"></i></button>
         </div>
       </div>
-      <div class="caption"><i data-icon="tip"></i><span id="tip"></span></div>
+      <div class="caption"><i data-icon="tip"></i><span id="tip" aria-live="polite"></span></div>
     </section>
     <aside>
       <section class="panel settings">
-        <div class="row"><h2>追踪设置</h2><button id="select" class="plain link"><i data-icon="pick"></i>重新取色</button></div>
+        <div class="row"><h2 id="settingsTitle">选择折法</h2><button id="select" class="plain link"><i data-icon="pick"></i>重新取色</button></div>
+        <div id="foldOptions">
+          <div class="patterns" role="group" aria-label="选择折法">
+            <button data-fold="lr" aria-pressed="true"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M21 2H40V28H21Z"/><path d="M21 2V28" stroke-dasharray="3 3"/><path d="M10 15H31m-5-5 5 5-5 5"/></svg>左右对折</button>
+            <button data-fold="tb" aria-pressed="false"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M2 15H40V28H2Z"/><path d="M2 15H40" stroke-dasharray="3 3"/><path d="M21 7V23m-5-5 5 5 5-5"/></svg>上下对折</button>
+            <button data-fold="diag" aria-pressed="false"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M2 28 28 2H40V28Z"/><path d="M2 28 28 2" stroke-dasharray="3 3"/><path d="M9 8 24 23m0-7v7h-7"/></svg>短边斜折</button>
+          </div>
+          <div class="expect"><svg id="preview" viewBox="0 0 120 88" aria-label="折后外形预览" role="img"></svg><div><h3 id="goal">折后外形</h3><p id="step"></p></div></div>
+        </div>
         <div class="row sample"><span><b id="swatch"></b><span id="color">未取色</span></span><span id="res">480 × 270</span></div>
+        <div id="cutOptions" hidden>
         <div class="row"><h3>剪线位置</h3><button id="turn" class="plain link" title="剪线在纸面上顺时针旋转 90 度"><i data-icon="rotate"></i>换个方向</button></div>
         <div class="patterns" role="group" aria-label="剪线位置">
           <button data-path="corner" aria-pressed="true"><i data-icon="corner"></i>剪角</button>
           <button data-path="across" aria-pressed="false"><i data-icon="across"></i>平剪</button>
           <button data-path="diagonal" aria-pressed="false"><i data-icon="diagonal"></i>对角</button>
         </div>
+        </div>
         <label class="row toggle">显示纸张定位框<input id="outline" type="checkbox" role="switch" checked></label>
+        <label id="speakRow" class="row toggle">本机语音提示<input id="speak" type="checkbox" role="switch"></label>
       </section>
       <section class="panel results">
         <div class="row"><h2>本次检测</h2><button class="plain link" id="save"><i data-icon="download"></i>导出数据</button></div>
         <dl>
           <div><dt>识别帧率</dt><dd><b id="fps">—</b> 帧/秒</dd></div>
           <div><dt>平均识别耗时</dt><dd><b id="speed">—</b> ms</dd></div>
-          <div><dt>显示剪线占比</dt><dd><b id="rate">—</b> %</dd></div>
-          <div><dt>定位中断</dt><dd><b id="losses">—</b> 次</dd></div>
+          <div><dt id="rateTitle">可见面积约占原纸</dt><dd><b id="rate">—</b> %</dd></div>
+          <div><dt id="lossTitle">无法判断</dt><dd><b id="losses">—</b> 次</dd></div>
         </dl>
         <div id="quality"></div>
       </section>
     </aside>
   </div>
-  <section class="guide panel">
+  <section class="guide panel" id="foldGuide">
+    <h2>用手边的长方形纸试一试</h2>
+    <ol>
+      <li><strong>铺一块深色桌垫</strong><p>先试粉红纸，再试米黄纸。让镜头尽量正对桌面，避开强反光。</p></li>
+      <li><strong>展开纸张，点击纸面</strong><p>选好折法，整张纸横放或竖放。点击画面里的纸张取色，换纸时重新点选。</p></li>
+      <li><strong>沿虚线折，移开双手</strong><p>把纸放回原来的高度，保持一秒。只比对看得到的外形，展开后可再试。</p></li>
+    </ol>
+  </section>
+  <section class="guide panel" id="cutGuide" hidden>
     <h2>用自己的彩纸试试</h2>
     <ol>
       <li><strong>选一张纯色纸</strong><p>用蓝、绿或玫红色纸，衬一张颜色不同的桌垫。</p></li>
@@ -203,7 +271,19 @@ dialog p{color:#425455}
   </section>
 </main>
 <dialog id="instructions" aria-labelledby="guideTitle">
-  <div class="row"><h2 id="guideTitle">怎样验证剪线跟随</h2><button id="close" class="plain" aria-label="关闭说明"><i data-icon="x"></i></button></div>
+  <div class="row"><h2 id="guideTitle">怎样验证折纸</h2><button id="close" class="plain" aria-label="关闭说明"><i data-icon="x"></i></button></div>
+  <div id="foldHelp">
+    <h3>先试样片，再开摄像头</h3>
+    <p>选左右对折、上下对折或短边斜折。先播放合成样片看看动作，也可以切到误折或遮挡样片。摄像头和本地视频都要先点击展开的纸面取色。换纸、换折法或跳转视频后，请重新校准。</p>
+    <h3>粉红纸和米黄纸</h3>
+    <p>铺一块深色纯色布，避免肤色、浅木纹和白桌面。建议从电脑上方俯拍，或把纸竖在镜头前，四角入镜，长边接近水平或竖直。等相机颜色稳定再取色，保持折前折后距离相近。</p>
+    <h3>折线和目标</h3>
+    <p>从圆点向星星折，虚线是折痕。斜折时从左上角出发，把短边贴向长边。长方形会留出一截，不必剪掉。沿斜线折后看的是梯形外轮廓。</p>
+    <h3>结果怎么看</h3>
+    <p>手挡住纸面或翻折中途，程序会暂时隐藏引导。移开手、放平一秒，再看结果。“外形相符”只代表可见轮廓和尺寸接近目标。单个镜头无法证明折痕压实、夹层对齐或哪一面朝上。</p>
+    <p>比例来自画面面积估算，无法判断的次数按进入该状态计。语音仅使用设备上的中文语音。画面在本机处理，导出只含检测数据，不含图像和音频。</p>
+  </div>
+  <div id="cutHelp" hidden>
   <h3>先看样片</h3>
   <p>点击播放。画面由程序合成，识别器只读取图像像素。切到“遮挡测试”时，纸张消失后剪线应隐藏。重新露出纸面也不会自动猜方向。</p>
   <h3>接入普通摄像头，或导入本地视频</h3>
@@ -215,6 +295,7 @@ dialog p{color:#425455}
   <h3>怎样读数据</h3>
   <p>显示占比是取色后正常画出剪线的处理帧比例，不代表准确率。识别耗时不含摄像头延迟与绘制。只有合成样片有已知纸角位置可计算误差。实拍要人工核对。导出只包含数值和测试设置。</p>
   <p class="caution">本页仅验证纸面定位，不判断刀尖、安全距离或剪裁对错。请由成人操作剪刀，试剪时看纸。</p>
+  </div>
 </dialog>
 <video muted playsinline preload="auto" id="media" hidden></video>
 <script>
@@ -701,11 +782,702 @@ dialog p{color:#425455}
 
 </script>
 <script>
+// Pixel-only paper segmentation. Geometry and fold decisions live in the caller.
+(function (root) {
+  'use strict';
+
+  // Each horizontal run contributes at most two possible convex hull vertices.
+  function chain(points, x, y) {
+    const p = [x + 0.5, y + 0.5];
+    while (points.length >= 2) {
+      const a = points[points.length - 2], b = points[points.length - 1];
+      if ((b[0]-a[0])*(p[1]-a[1]) > (b[1]-a[1])*(p[0]-a[0])) break;
+      points.pop();
+    }
+    points.push(p);
+  }
+
+  function outline(left, right, top, bottom, area) {
+    const a = [], b = [];
+    // Sorted by row then column. Reverse order on the return path.
+    for (let y=top; y<=bottom; y++) {
+      if (right[y]<left[y]) continue;
+      chain(a, left[y], y);
+      if (right[y]!==left[y]) chain(a, right[y], y);
+    }
+    for (let y=bottom; y>=top; y--) {
+      if (right[y]<left[y]) continue;
+      chain(b, right[y], y);
+      if (right[y]!==left[y]) chain(b, left[y], y);
+    }
+    a.pop();
+    b.pop();
+    const hull=a.concat(b);
+    // Drop small deviations from a straight edge; never force four corners.
+    const tolerance=Math.max(1.8, Math.sqrt(area)*0.022);
+    while (hull.length>3) {
+      let k=0, min=Infinity;
+      const n=hull.length;
+      for (let i=0;i<n;i++) {
+        const p=hull[(i+n-1)%n], q=hull[i], r=hull[(i+1)%n];
+        const dx=r[0]-p[0], dy=r[1]-p[1];
+        const d=Math.abs(dx*(q[1]-p[1])-dy*(q[0]-p[0]))/(Math.hypot(dx,dy)||1);
+        if (d<min) { min=d; k=i; }
+      }
+      if (min>tolerance) break;
+      hull.splice(k,1);
+    }
+    return hull;
+  }
+
+  class FoldMask {
+    constructor() {
+      this.reset();
+    }
+    reset() {
+      this.color=null;
+      this.last=null;
+      this.initialArea=0;
+    }
+    pick(rgba,w,h,x,y) {
+      this.reset();
+      x=Math.floor(x);
+      y=Math.floor(y);
+      if (!(x>=0 && x<w && y>=0 && y<h) || rgba.length!==w*h*4) return false;
+      const channels=[[],[],[]];
+      for(let j=Math.max(0,y-3); j<=Math.min(h-1,y+3); j++) {
+        for(let i=Math.max(0,x-3); i<=Math.min(w-1,x+3); i++) {
+          const k=(j*w+i)*4;
+          for(let c=0;c<3;c++) channels[c].push(rgba[k+c]);
+        }
+      }
+      const color=channels.map(a=>a.sort((a,b)=>a-b)[a.length>>1]);
+      const high=Math.max(...color), chroma=high-Math.min(...color);
+      if (high<35 || chroma<Math.max(14,high*0.075)) return false;
+      if (this.w!==w || this.h!==h) {
+        this.w=w; this.h=h;
+        this.mask=new Uint8Array(w*h);
+        this.queue=new Int32Array(w*h);
+        this.left=new Int32Array(h);
+        this.right=new Int32Array(h);
+      }
+      this.color=color;
+      this.segment(rgba);
+      // If the sampled colour also covers most of the border, the background
+      // and the paper cannot be reliably separated using that sample.
+      let border=0;
+      for(let i=0;i<w;i++) border+=this.mask[i]+this.mask[(h-1)*w+i];
+      for(let j=1;j<h-1;j++) border+=this.mask[j*w]+this.mask[(j+1)*w-1];
+      const seed=y*w+x;
+      if (!this.mask[seed] || border>(2*w+2*h-4)*0.48 ||
+          !this.component(seed)) {
+        this.reset();
+        return false;
+      }
+      this.initialArea=this.last.area;
+      return true;
+    }
+
+    segment(rgba) {
+      const [R,G,B]=this.color, peak=Math.max(R,G,B);
+      const X=R-0.5*(G+B), Y=(G-B)*0.8660254;
+      const length=Math.hypot(X,Y), u=X/length, v=Y/length;
+      const saturation=length/peak;
+      const minLight=Math.max(23,peak*0.38);
+      const low=saturation*0.45, high=saturation*1.38+0.035;
+      const mask=this.mask, width=this.w;
+      // Project chroma onto the sampled hue. The relative chroma interval
+      // tolerates shading but keeps saturated skin out of pale yellow paper.
+      for (let p=0,j=0;p<mask.length;p++,j+=4) {
+        let r=rgba[j], g=rgba[j+1], b=rgba[j+2], m=Math.max(r,g,b);
+        if (m<minLight) { mask[p]=0; continue; }
+        // Pale paper has little hue signal. Average nearby sensor noise only
+        // inside similar-colour runs, without spreading the mask over an edge.
+        if (saturation<0.5 && p%width!==0 && p%width!==width-1 &&
+            Math.abs(r-rgba[j-4])+Math.abs(g-rgba[j-3])+Math.abs(b-rgba[j-2])<58 &&
+            Math.abs(r-rgba[j+4])+Math.abs(g-rgba[j+5])+Math.abs(b-rgba[j+6])<58) {
+          r=(r+rgba[j-4]+rgba[j+4])/3;
+          g=(g+rgba[j-3]+rgba[j+5])/3;
+          b=(b+rgba[j-2]+rgba[j+6])/3;
+          m=Math.max(r,g,b);
+        }
+        const x=r-0.5*(g+b), y=(g-b)*0.8660254;
+        const d=x*u+y*v;
+        mask[p]=d>7 && d>low*m && d<high*m+2 &&
+          Math.abs(x*v-y*u)<0.245*d+3 ? 1 : 0;
+      }
+    }
+
+    component(seed=-1) {
+      const {w,h,mask,queue,last,left,right}=this;
+      const minimum=seed>=0 ? w*h*0.012 : Math.max(w*h*0.003,this.initialArea*0.07);
+      let best=null, bestCost=Infinity;
+      for (let start=seed>=0?seed:0;start<mask.length;start++) {
+        if (!mask[start]) continue;
+        let area=1, sumX=0, sumY=0, x0=w, x1=0, y0=h, y1=0;
+        mask[start]=0;
+        queue[0]=start;
+        for (let j=0;j<area;j++) {
+          const p=queue[j], y=(p/w)|0, x=p-y*w;
+          sumX+=x; sumY+=y;
+          x0=Math.min(x,x0); x1=Math.max(x,x1);
+          y0=Math.min(y,y0); y1=Math.max(y,y1);
+          if (x && mask[p-1]) { mask[p-1]=0; queue[area++]=p-1; }
+          if (x+1<w && mask[p+1]) { mask[p+1]=0; queue[area++]=p+1; }
+          if (y && mask[p-w]) { mask[p-w]=0; queue[area++]=p-w; }
+          if (y+1<h && mask[p+w]) { mask[p+w]=0; queue[area++]=p+w; }
+        }
+        if (area<minimum || area>w*h*0.85) {
+          if (seed>=0) return null;
+          continue;
+        }
+        const center=[sumX/area+0.5,sumY/area+0.5];
+        const clipped=x0===0 || y0===0 || x1===w-1 || y1===h-1;
+        // A fold can halve the area and move the centroid in a single step.
+        // Rank by proximity rather than requiring the old centre to be inside.
+        const cost=last ? Math.hypot(center[0]-last.center[0],center[1]-last.center[1])/
+          Math.sqrt(last.area)+0.55*Math.abs(Math.log(area/last.area)) : 0;
+        if (cost<bestCost) {
+          left.fill(w,y0,y1+1);
+          right.fill(-1,y0,y1+1);
+          for (let j=0;j<area;j++) {
+            const p=queue[j], y=(p/w)|0, x=p-y*w;
+            if (x<left[y]) left[y]=x;
+            if (x>right[y]) right[y]=x;
+          }
+          const poly=outline(left,right,y0,y1,area);
+          if (poly.length>=3) {
+            best={poly,area,center,clipped};
+            bestCost=cost;
+          }
+        }
+        if (seed>=0) break;
+      }
+      if (best) this.last=best;
+      return best;
+    }
+
+    find(rgba,w,h) {
+      if (!this.color || w!==this.w || h!==this.h || rgba.length!==w*h*4) return null;
+      this.segment(rgba);
+      return this.component();
+    }
+  }
+  if (typeof module!=='undefined' && module.exports) module.exports={FoldMask};
+  else root.FoldMask=FoldMask;
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+<script>
+// A fold changes the outline. Estimate the original pose while the sheet is flat,
+// suspend the guide during motion, and compare only a stable, visible silhouette.
+(function(root){
+  'use strict';
+  const node=typeof module!=='undefined' && module.exports;
+  const Mask=node?require('./fold-mask.js').FoldMask:root.FoldMask;
+  const sq=x=>x*x;
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  const area=pts=>Math.abs(pts.reduce((s,[x,y],i)=>{
+    const b=pts[(i+1)%pts.length];return s+x*b[1]-y*b[0];
+  },0))*.5;
+  const within=(value,target,ratio)=>Math.abs(value-target)<=target*ratio;
+  function template(kind,w,h){
+    if(kind==='lr')return {crease:[[.5,0],[.5,1]],target:[[.5,0],[1,0],[1,1],[.5,1]],
+      start:[0,.52],end:[1,.52],fraction:.5};
+    if(kind==='tb')return {crease:[[0,.5],[1,.5]],target:[[0,.5],[1,.5],[1,1],[0,1]],
+      start:[.49,0],end:[.49,1],fraction:.5};
+    // A 45-degree corner fold on a non-square sheet leaves a trapezoid.
+    const side=Math.min(w,h),u=side/w,v=side/h;
+    return {crease:[[u,0],[0,v]],target:[[u,0],[1,0],[1,1],[0,1],[0,v]],
+      start:[0,0],end:[u,v],fraction:1-u*v/2};
+  }
+  function bounds(poly,prior){
+    // Test bases parallel to every hull edge. Retain corner identity through rotation.
+    let best=null;
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length];
+      if(distance(a,b)<4)continue;
+      const angle=Math.atan2(b[1]-a[1],b[0]-a[0]);
+      const delta=angle-prior;
+      const theta=angle-Math.round(delta/(Math.PI/2))*(Math.PI/2);
+      const c=Math.cos(theta),s=Math.sin(theta);
+      let l=Infinity,r=-Infinity,t=Infinity,d=-Infinity;
+      for(const [x,y] of poly){
+        const u=c*x+s*y,v=c*y-s*x;
+        l=Math.min(l,u);r=Math.max(r,u);t=Math.min(t,v);d=Math.max(d,v);
+      }
+      const w=r-l,h=d-t;
+      const cost=w*h*(1+.055*Math.abs(theta-prior));
+      if(best&&cost>=best.cost)continue;
+      const point=(u,v)=>[c*u-s*v,s*u+c*v];
+      best={w,h,theta,cost,center:point((l+r)/2,(t+d)/2),
+        corners:[point(l,t),point(r,t),point(r,d),point(l,d)],
+        units:poly.map(([x,y])=>[(c*x+s*y-l)/w,(c*y-s*x-t)/h])};
+    }
+    return best;
+  }
+  function cornerFit(a,b){
+    const nearest=(p,points)=>Math.min(...points.map(q=>distance(p,q)));
+    return Math.max(...a.map(p=>nearest(p,b)),...b.map(p=>nearest(p,a)));
+  }
+  function oriented(poly,rect){
+    // For gently tilted flat sheets render the measured four corners, not the enclosing box.
+    if(poly.length!==4)return rect.corners;
+    const ordered=rect.corners.map(p=>poly.reduce((m,q)=>distance(p,q)<distance(p,m)?q:m));
+    return new Set(ordered).size===4?ordered:rect.corners;
+  }
+  // A straight occluder can leave a perfect half rectangle. On a plain mat,
+  // check that the area the fold would uncover actually looks like the mat.
+  const rgbAt=(data,w,h,x,y)=>{
+    if(x<0||x>=w||y<0||y>=h)return null;
+    const k=(Math.floor(y)*w+Math.floor(x))*4;
+    return [data[k],data[k+1],data[k+2]];
+  };
+  const deltaRGB=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  function sampleMat(data,w,h,rect){
+    const [a,b,,d]=rect.corners,samples=[];
+    const at=(u,v)=>rgbAt(data,w,h,a[0]+u*(b[0]-a[0])+v*(d[0]-a[0]),a[1]+u*(b[1]-a[1])+v*(d[1]-a[1]));
+    for(let i=1;i<16;i++){
+      for(const t of [-.1,1.1]){
+        samples.push(at(i/16,t),at(t,i/16));
+      }
+    }
+    const valid=samples.filter(Boolean);
+    if(valid.length<18)return null;
+    const mid=[0,1,2].map(k=>valid.map(p=>p[k]).sort((a,b)=>a-b)[valid.length>>1]);
+    return valid.filter(p=>deltaRGB(p,mid)<55).length>valid.length*.7?mid:null;
+  }
+  function foreignObject(data,w,h,rect,base,kind) {
+    if(!base.mat)return false;
+    const [a,b,,d]=rect.corners;
+    let total=0,foreign=0;
+    function test(u,v){
+      const rgb=rgbAt(data,w,h,a[0]+u*(b[0]-a[0])+v*(d[0]-a[0]),a[1]+u*(b[1]-a[1])+v*(d[1]-a[1]));
+      if(rgb){total++;if(deltaRGB(base.mat,rgb)>105)foreign++;}
+    }
+    const dx=rect.center[0]-base.center[0],dy=rect.center[1]-base.center[1];
+    const sign=e=>dx*(e[0]-a[0])+dy*(e[1]-a[1])>0;
+    for(let i=1;i<10;i++)for(let j=1;j<6;j++){
+      if(kind==='diag'){
+        const s=Math.min(rect.w,rect.h);
+        test(s*(i/12)/rect.w,s*(1-i/12)*j/7/rect.h);
+      }else if(kind==='lr')test(sign(b)?-j/8:1+j/8,i/10);
+      else test(i/10,sign(d)?-j/8:1+j/8);
+    }
+    return total>10&&foreign/total>.38;
+  }
+  class FoldTracker {
+    constructor(kind='lr'){this.kind=kind;this.reset();}
+    reset(){
+      this.mask=new Mask();this.color=null;this.base=null;this.theta=0;
+      this.stable=null;this.lastTime=null;
+    }
+    pick(data,w,h,x,y){
+      this.reset();
+      if(!this.mask.pick(data,w,h,x,y))return false;
+      this.color=this.mask.color;
+      return true;
+    }
+    update(data,w,h,now){
+      const prior=this.base;
+      const hide=(reason='blocked')=>{
+        this.stable=null;
+        return {state:prior?'uncertain':'search',ok:false,reason,corners:null};
+      };
+      if(!this.color)return hide('pick');
+      if(this.lastTime!==null && (now-this.lastTime>450||now<this.lastTime))this.stable=null;
+      this.lastTime=now;
+      const m=this.mask.find(data,w,h);
+      if(!m||m.poly.length<3||m.clipped)return hide(m?.clipped?'edges':'blocked');
+      const rect=bounds(m.poly,this.theta);
+      if(!rect || Math.min(rect.w,rect.h)<h*.072)return hide('small');
+      const filled=area(m.poly),compact=filled/(rect.w*rect.h);
+      const solid=m.area/filled;
+      if(!Number.isFinite(solid)||solid<.92||solid>1.12)return hide('blocked');
+      const [rw,rh]=[rect.w,rect.h];
+      const ratio=rw/rh;
+      if(!prior){
+        if(compact<.903||solid<.954||m.poly.length>7||Math.min(rw,rh)<h*.19||ratio<.32||ratio>3.12)
+          return hide('flat');
+        this.base={w:rw,h:rh,ratio,scale:1,center:rect.center,mat:sampleMat(data,w,h,rect)};
+        this.theta=rect.theta;
+        return {state:'ready',ok:true,corners:oriented(m.poly,rect),fraction:1};
+      }
+      const swing=Math.abs(turn(rect.theta-this.theta));
+      if(swing>.68)return hide('rotation');
+      const relativeWidth=rw/prior.w,relativeHeight=rh/prior.h;
+      const zoom=Math.sqrt(relativeWidth*relativeHeight);
+      const whole=compact>.918 && Math.abs(Math.log(ratio/prior.ratio))<.078 &&
+        within(zoom,prior.scale,.165) && zoom>.6 && zoom<1.65;
+      if(whole){
+        this.theta=rect.theta;this.stable=null;
+        prior.scale=prior.scale*.72+zoom*.28;prior.center=rect.center;
+        return {state:'ready',ok:true,corners:oriented(m.poly,rect),fraction:1};
+      }
+      const width=relativeWidth/prior.scale,height=relativeHeight/prior.scale;
+      const fraction=filled/(prior.w*prior.h*sq(prior.scale));
+      if(width>1.18||height>1.18||fraction<.29||fraction>1.08)return hide('distance');
+      if(solid<.957||m.poly.length>7)return hide();
+      if(swing<.32)this.theta=rect.theta;
+      const target=template(this.kind,prior.w,prior.h);
+      const isBox=compact>.936;
+      const lr=isBox&&within(width,.5,.11)&&within(height,1,.095);
+      const tb=isBox&&within(width,1,.095)&&within(height,.5,.11);
+      const diag=within(width,1,.1)&&within(height,1,.1)&&cornerFit(rect.units,target.target)<.12;
+      const match=(this.kind==='lr'?lr:this.kind==='tb'?tb:diag)&&within(fraction,target.fraction,.13);
+      if(match && foreignObject(data,w,h,rect,prior,this.kind))return hide('covered');
+      let reason='shape';
+      if(lr&&this.kind!=='lr'||tb&&this.kind!=='tb')reason='axis';
+      else if(isBox&&this.kind!=='diag'&&(this.kind==='lr'?width:height)>.56)reason='third';
+      if(match)reason='match';
+      const status={ok:true,corners:null,outline:m.poly,fraction,reason};
+      const s=this.stable;
+      // Movement must settle relative to the beginning of this window, not just the previous frame.
+      const moved=!s||s.match!==match||distance(rect.center,s.center)>Math.max(3,h*.018)||
+        Math.abs(turn(rect.theta-s.theta))>.045 || Math.abs(fraction-s.fraction)>.023 ||
+        Math.abs(width-s.width)>.03||Math.abs(height-s.height)>.03;
+      if(moved){
+        this.stable={since:now,center:rect.center,theta:rect.theta,width,height,match,fraction,n:1};
+        return {...status,state:'folding'};
+      }
+      s.n++;
+      if(now-s.since<670||s.n<7)return {...status,state:now-s.since<200?'folding':'checking'};
+      if(match)return {...status,state:'matched'};
+      // A stationary, plausible fold is comparable. Do not grade arbitrary hands or scraps.
+      if((isBox && (within(width,1,.13)||within(height,1,.13))) ||
+         (m.poly.length<=5&&compact>.48&&fraction>.4&&fraction<.9&&width>.75&&height>.75))
+        return {...status,state:'mismatch'};
+      return hide();
+    }
+  }
+  if(node)module.exports={FoldTracker,template};
+  else root.FoldVision={FoldTracker,template};
+})(typeof window!=='undefined'?window:globalThis);
+
+</script>
+<script>
+// Camera substitute for folding exercises. Only the painted pixels leave this module.
+(() => {
+  'use strict';
+  const W = 592, H = 414, duration = 12;
+  const rad = Math.PI / 180;
+  const tl = [0, 0], tr = [W, 0], br = [W, H], bl = [0, H];
+  const sheet = [tl, tr, br, bl];
+  const ease = (t, a, b) => {
+    const u = Math.max(0, Math.min(1, (t - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+  function shade(c, x, y, dx, dy, ...colors) {
+    const paint = c.createLinearGradient(x, y, dx, dy);
+    colors.forEach((color, i) => paint.addColorStop(i / (colors.length - 1), color));
+    return paint;
+  }
+  function fill(c, polygon, paint) {
+    c.beginPath();
+    for (const [x, y] of polygon) c.lineTo(x, y);
+    c.closePath();
+    c.fillStyle = paint;
+    c.fill();
+  }
+  const paths = new Map();
+  function paintPath(c, d, color) {
+    if (!paths.has(d)) paths.set(d, new Path2D(d));
+    c.fillStyle = color;
+    c.fill(paths.get(d));
+  }
+  let mat;
+  function desk() {
+    if (mat) return mat;
+    mat = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1280, 720)
+      : document.createElement('canvas');
+    mat.width = 1280;
+    mat.height = 720;
+    const c = mat.getContext('2d');
+    c.fillStyle = shade(c, 175, 20, 1120, 690, '#405465', '#334657', '#263949');
+    c.fillRect(0, 0, 1280, 720);
+    const noise = c.getImageData(0, 0, 1280, 720);
+    let seed = 157;
+    for (let i = 0; i < noise.data.length; i += 4) {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      const delta = (seed >>> 29) - 4;
+      for (let j = 0; j < 3; j++) noise.data[i + j] += delta;
+    }
+    c.putImageData(noise, 0, 0);
+    c.shadowColor = '#06162860';
+    c.shadowBlur = 12;
+    c.shadowOffsetY = 6;
+    fill(c, [[1030, 740], [1195, 581], [1320, 615], [1320, 740]], '#7699be');
+    fill(c, [[1138, 740], [1285, 522], [1320, 740]], '#52b1a4');
+    for (const [x, y, turn, bright, dark] of [
+      [165, 215, 48, '#50bea9', '#238479'], [223, 157, 36, '#a29ad7', '#766eb1']
+    ]) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(turn * rad);
+      c.fillStyle = shade(c, -130, -11, -130, 11, bright, bright, dark);
+      c.fillRect(-350, -11, 311, 22);
+      c.shadowColor = 'transparent';
+      paintPath(c, 'M-39 -11L0 0L-39 11Q-46 6 -39 4Q-46 0 -39 -4Q-46 -8 -39 -11', '#c5956e');
+      paintPath(c, 'M-39 -11L0 0L-39 -4Q-46 -8 -39 -11', '#deb489');
+      paintPath(c, 'M-12 -3L1 0L-12 3Z', dark);
+      c.restore();
+    }
+    return mat;
+  }
+  // Each hand has its fingertip at the local origin. The wrist follows the tip.
+  function hand(c, [x, y], direction, retreat, mirror = false) {
+    if (retreat >= 1) return;
+    c.save();
+    c.translate(x, y);
+    c.rotate(direction * rad);
+    c.translate(-1480 * retreat, 0);
+    c.scale(.85, mirror ? -.85 : .85);
+    const palm = 'M-285 -54L-204 -57Q-157 -83 -89 -63L-37 -45Q6 -31 0 -4Q-4 16 -36 13L-105 4Q-40 25 -48 48Q-56 65 -80 59L-95 57Q-97 74 -117 75L-159 71Q-200 79 -233 47L-285 48Z';
+    c.save();
+    c.translate(3, mirror ? -9 : 9);
+    paintPath(c, palm, '#11111c36');
+    c.restore();
+    paintPath(c, palm, shade(c, -105, -69, -127, 78, '#f4ac7c', '#e79667', '#cb6749'));
+    paintPath(c, 'M-157 -53Q-125 -79 -84 -59L-25 -40Q7 -27 0 -4Q-6 20 -44 12L-106 4Q-157 -12 -157 -53',
+      shade(c, -53, -55, -63, 14, '#ef9c69', '#ffb781', '#ec9464'));
+    paintPath(c, 'M-44 -26Q-40 -40 -21 -32Q-1 -24 -7 -9Q-11 0 -30 -4Q-50 -7 -44 -26', '#f6bd99');
+    paintPath(c, 'M-24 -33Q-1 -24 -7 -9Q-11 -1 -17 -4Q-6 -16 -24 -33', '#fcd0aa');
+    paintPath(c, 'M-130 12Q-85 15 -63 33Q-87 18 -130 12M-134 44L-94 55Q-102 59 -134 44', '#c76f51');
+    paintPath(c, 'M-1400 -97L-238 -71L-241 69L-1400 110Z', shade(c, 0, -75, 0, 75, '#6db1bf', '#498ca0'));
+    paintPath(c, 'M-291 -77L-230 -76L-233 72L-294 69Z', '#95c9ce');
+    paintPath(c, 'M-275 -77L-265 -76L-268 71L-278 70Z', '#65a6b6');
+    c.restore();
+  }
+  function pattern(kind, third) {
+    const ratio = third ? 1 / 3 : .5;
+    if (kind === 'tb') {
+      const y = H * ratio, l = [0, y], r = [W, y];
+      return {base: [l, r, br, bl], flap: [tl, tr, r, l], axis: l, normal: [0, 1],
+        contact: [W * .25, 23], anchor: [W - 22, H * .77], approach: 58};
+    }
+    if (kind === 'diag') {
+      const a = [H, 0];
+      return {base: [bl, a, tr, br], flap: [tl, a, bl], axis: bl,
+        normal: [Math.SQRT1_2, Math.SQRT1_2],
+        contact: [26, 24], anchor: [W - 22, H * .62], approach: 37};
+    }
+    const x = W * ratio, u = [x, 0], d = [x, H];
+    return {base: [u, tr, br, d], flap: [tl, u, d, bl], axis: u, normal: [1, 0],
+      contact: [22, H * .63], anchor: [W - 22, H * .42], approach: -22};
+  }
+  function draw(c, width, height, t, kind = 'lr', color = 'pink', scenario = 'correct') {
+    const cover = scenario === 'cover';
+    const plan = pattern(kind, scenario === 'third');
+    const {base, flap, axis, normal, contact, anchor, approach} = plan;
+    const turn = ease(t, .2, 3.5);
+    const progress = cover ? 0 : ease(t, 4, 8);
+    const angle = Math.PI * progress;
+    const lift = Math.sin(angle);
+    // Rotate the flap around the crease. Orthographic projection preserves
+    // distances along it and scales the perpendicular component by cos(angle).
+    const project = ([x, y], shadow = false) => {
+      const distance = (axis[0] - x) * normal[0] + (axis[1] - y) * normal[1];
+      const swing = distance * (1 - Math.cos(angle));
+      const z = shadow ? lift * distance : 0;
+      return [x + normal[0] * swing + z * .24, y + normal[1] * swing + z * .32];
+    };
+    const cream = color === 'cream';
+    c.save();
+    c.scale(width / 1280, height / 720);
+    c.beginPath();
+    c.rect(0, 0, 1280, 720);
+    c.clip();
+    c.drawImage(desk(), 0, 0);
+    c.save();
+    c.translate(640 - 21 * turn, 360 + 9 * turn);
+    c.rotate((-5 + 15 * turn) * rad);
+    c.translate(-W / 2, -H / 2);
+    const face = cream
+      ? shade(c, 45, 0, W, H, '#f9ebc3', '#f4e4b6', '#ead9a7')
+      : shade(c, 45, 0, W, H, '#f6a4c5', '#ee91b5', '#e184ac');
+    const fixed = progress === 0 ? sheet : base;
+    for (const [dx, dy, opacity] of [[7, 12, .09], [5, 8, .13], [3, 5, .18]]) {
+      c.save();
+      c.translate(dx, dy);
+      fill(c, fixed, 'rgba(10,26,40,' + opacity + ')');
+      c.restore();
+    }
+    c.save();
+    c.translate(0, 2);
+    fill(c, fixed, cream ? '#b69d6e' : '#aa5578');
+    c.restore();
+    fill(c, fixed, face);
+    if (progress > 0) {
+      const moving = flap.map(p => project(p));
+      fill(c, flap.map(p => project(p, true)), 'rgba(32,20,31,' + (.16 * lift) + ')');
+      const verso = cream
+        ? shade(c, 0, 0, W, H, '#f2dfad', '#faedc1', '#ecdaaa')
+        : shade(c, 0, 0, W, H, '#e480a6', '#f59cbc', '#ea8bad');
+      fill(c, moving, progress < .5 ? face : verso);
+      if (lift > .001) {
+        const [px, py] = project(tl);
+        const depth = (px - axis[0]) * normal[0] + (py - axis[1]) * normal[1];
+        const shadow = amount => 'rgba(46,24,42,' + (amount * lift) + ')';
+        fill(c, moving, shade(c, ...axis, axis[0] + normal[0] * depth,
+          axis[1] + normal[1] * depth, shadow(.25), shadow(.19), shadow(.12)));
+      }
+      // Thin material edge at the free end becomes a visible seam after folding.
+      c.save();
+      c.beginPath();
+      for (const [x, y] of moving) c.lineTo(x, y);
+      c.closePath();
+      c.clip();
+      c.lineWidth = 2;
+      c.strokeStyle = 'rgba(255,255,255,' + (.26 * progress) + ')';
+      c.stroke();
+      c.restore();
+    }
+    hand(c, anchor, 164, ease(t, 3.8, 5.2), true);
+    hand(c, project(contact), approach + 11 * lift,
+      cover ? ease(t, 3.8, 5.2) : ease(t, 8, 8.95));
+    c.restore();
+    if (cover && t >= 4.3 && t <= 8.6) {
+      const y = -850 + 810 * (ease(t, 4.3, 5.55) + ease(t, 7.25, 8.6));
+      c.fillStyle = '#101b2959';
+      c.fillRect(168, y + 11, 950, 800);
+      c.fillStyle = shade(c, 160, y, 1030, y + 780, '#6e95a7', '#588191', '#537480');
+      c.fillRect(160, y, 950, 800);
+    }
+    c.restore();
+  }
+  window.FoldDemo = {duration, draw};
+})();
+
+</script>
+<script>
+// The fold overlay uses only the tracked silhouette and the selected task.
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id);
+  const {template}=window.FoldVision;
+  const {project}=window.PaperVision;
+  const titles={lr:'左右对折',tb:'上下对折',diag:'短边斜折'};
+  const labels={pick:'等待取色',invalid:'请重新取色',pending:'正在载入',delay:'画面停滞',
+    ready:'已定位 · 可以折了',uncertain:'暂时看不清',folding:'折叠中',checking:'核对外形中',
+    matched:'外形相符',mismatch:'再对一对'};
+  let lastKey='',lastVoiceTime=-Infinity;
+  function speechOff(){
+    if(window.speechSynthesis?.speaking)window.speechSynthesis.cancel();
+  }
+  function say(text){
+    const synth=window.speechSynthesis;
+    const local=synth?.getVoices().find(v=>v.localService&&/^zh[-_]/i.test(v.lang));
+    if(!local)return false;
+    speechOff();
+    const phrase=new SpeechSynthesisUtterance(text);
+    phrase.voice=local;phrase.lang=local.lang;phrase.rate=.91;
+    synth.speak(phrase);lastVoiceTime=performance.now();
+    return true;
+  }
+  $('speak').onchange=()=>{
+    if(!$('speak').checked){speechOff();return;}
+    if(!say('跟着箭头折一折。')){
+      $('speak').checked=false;
+      $('message').textContent='没有可用的本机中文语音。可以继续看图形和文字提示。';
+      $('alert').hidden=false;
+    }
+  };
+  const step=(kind,w,h)=>kind==='lr'?'把左边贴到右边。':kind==='tb'?'把上边贴到下边。':
+      w>=h?'把左边贴到下边。':'把上边贴到右边。';
+  function preview(kind,base,color){
+    const w=base?.w||1.43,h=base?.h||1;
+    const k=Math.min(110/w,76/h),x=(120-w*k)/2,y=(88-h*k)/2;
+    const guide=template(kind,w,h);
+    const pt=([u,v])=>[x+u*w*k,y+v*h*k].join(',');
+    const rgb=color?'rgb('+color.join(',')+')':'#f1a7bf';
+    $('preview').innerHTML='<rect x="'+x+'" y="'+y+'" width="'+w*k+'" height="'+h*k+'" stroke="#93a6a0" stroke-width="1.8" stroke-dasharray="4 4" fill="none"/>'+
+      '<polygon points="'+guide.target.map(pt).join(' ')+'" fill="'+rgb+'" stroke="#536562" stroke-width="1.8"/>'+
+      '<polyline points="'+guide.crease.map(pt).join(' ')+'" stroke="#135c55" stroke-width="3"/>';
+    $('goal').textContent=kind==='diag'?'折后轮廓 · 留出纸边':'折后轮廓 · 原纸的一半';
+    $('step').textContent=step(kind,w,h)+(kind==='diag'?'多出的一截留着。':'让两边的角碰一碰。');
+  }
+  function show(tr,result,mode,source){
+    const state=result?.state&&result.state!=='search'?result.state:mode;
+    const reason=result?.reason;
+    const key=[state,reason,tr.kind,source,tr.base?.w>tr.base?.h].join(':');
+    if(key===lastKey&&$('status').dataset.mode===state)return;
+    lastKey=key;
+    const msg={
+      pick:'展开整张纸，点击纸面取色。',pending:'正在等待画面…',
+      invalid:'请展开整张纸，用深色背景，再点一下纸面。',delay:'请检查摄像头，画面恢复后再试。',
+      ready:step(tr.kind,tr.base?.w,tr.base?.h)+' 从圆点折向星星，沿虚线压平。',
+      folding:'慢慢把纸折好，压平后移开小手。',checking:'让纸躺平，先别动，等我看一看。',
+      uncertain:reason==='edges'?'把纸向中间移，让整张纸都入镜。':reason==='distance'?'把纸放回刚才的高度，再试一次。':'请移开手，把纸放平，让我看看。',
+      matched:'外形对上了！展开这张纸，就能再试一次。',
+      mismatch:reason==='axis'?'试试另一个方向，按箭头重新折。':reason==='third'?'两边好像还没碰到。试着把纸边对齐。':'和示范比一比，把纸边对齐再试一次。'
+    }[state]||'点击展开的纸面，选取纸张颜色。';
+    $('status').dataset.mode=state;
+    $('status').className=['ready','matched'].includes(state)?'ok':'';
+    $('status').textContent=labels[state]||'等待取色';
+    $('prompt').hidden=['ready','folding','checking'].includes(state);
+    $('prompt').textContent=msg;
+    $('tip').textContent=state==='pick'?'尽量正对纸面。粉红纸和米黄纸都建议用深色桌垫。':
+      state==='matched'?'仅核对看得到的外形。是否压实、两层是否对齐，请再用手检查。':msg;
+    $('overlay').style.cursor=['pick','invalid'].includes(state)?'crosshair':'default';
+    if($('speak').checked&&['ready','matched','mismatch'].includes(state)&&performance.now()-lastVoiceTime>2200)say(msg);
+  }
+  function render(c,k,map,tr,r,outline,time){
+    if(!r?.ok)return;
+    c.save();
+    const poly=pts=>{c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();};
+    function stroke(col,width,dash=[]){
+      c.strokeStyle=col;c.lineWidth=width*k;c.setLineDash(dash.map(a=>a*k));c.stroke();
+    }
+    if(outline){
+      poly((r.corners||r.outline).map(map));
+      stroke('rgba(15,36,45,.28)',3);stroke(r.state==='matched'?'#93fadc':r.state==='mismatch'?'#ffb577':'white',1.7,[5,4]);
+    }
+    if(r.state!=='ready'){c.restore();return;}
+    const t=template(tr.kind,tr.base.w,tr.base.h);
+    const at=uv=>map(project(r.corners,...uv));
+    const [a,b]=t.crease.map(at);
+    poly(t.target.map(at));c.fillStyle='rgba(255,255,255,.32)';c.fill();
+    c.beginPath();c.moveTo(...a);c.lineTo(...b);stroke('#ffffffce',5);stroke('#2252ac',3,[8,6]);
+    const p=at(t.start),q=at(t.end);
+    const dx=q[0]-p[0],dy=q[1]-p[1],len=Math.hypot(dx,dy);
+    const mid=[(p[0]+q[0])/2+.21*dy,(p[1]+q[1])/2-.21*dx];
+    const bez=u=>[0,1].map(i=>(1-u)**2*p[i]+2*u*(1-u)*mid[i]+u*u*q[i]);
+    const curve=u=>Math.atan2((1-u)*(mid[1]-p[1])+u*(q[1]-mid[1]),(1-u)*(mid[0]-p[0])+u*(q[0]-mid[0]));
+    const end=Math.max(.62,1-16*k/len);
+    const dark='#10443e',orange='#ff733c';
+    c.beginPath();for(let i=0;i<=40;i++)c.lineTo(...bez(end*i/40));
+    stroke('#ffffffdb',5);stroke(dark,2.6);
+    function arrow(u){
+      const [x,y]=bez(u),angle=curve(u);
+      c.beginPath();
+      for(const side of [-1,1]){
+        c.moveTo(x,y);c.lineTo(x-10*k*Math.cos(angle+side*.56),y-10*k*Math.sin(angle+side*.56));
+      }
+      stroke(dark,3);
+    }
+    arrow(end);
+    const u=.12+.56*((time%1.8)/1.8);
+    c.beginPath();c.arc(...bez(u),3.7*k,0,Math.PI*2);c.fillStyle='white';c.fill();stroke(dark,1.8);
+    c.beginPath();c.arc(...p,6.5*k,0,Math.PI*2);c.fillStyle=orange;c.fill();stroke('white',2.4);
+    c.beginPath();
+    for(let i=0;i<10;i++){
+      const theta=i*Math.PI/5-Math.PI*.5,d=(i%2?5.7:12)*k;
+      c.lineTo(q[0]+d*Math.cos(theta),q[1]+d*Math.sin(theta));
+    }
+    c.closePath();c.fillStyle=orange;c.fill();stroke('white',2.2);c.restore();
+  }
+  window.FoldUI={titles,preview,render,show,speechOff};
+})();
+
+</script>
+<script>
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const {PaperTracker,project}=window.PaperVision;
   const icons={
+    fold:'M3 3h18v18H3ZM3 21 14 3M3 3l5.5 9L14 3',
     shield:'M12 2 3.8 5v6c0 5.5 4.3 9 8.2 11 4-2 8.2-5.5 8.2-11V5ZM8 12l3 3 5-6',
     help:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 5 2.3c-1.4 1.1-2 1.5-2 2.7M12 17v.1',
     upload:'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 16V3M6.5 8.5 12 3l5.5 5.5',
@@ -733,13 +1505,15 @@ dialog p{color:#425455}
   const draw=over.getContext('2d');
   const small=document.createElement('canvas'),scan=small.getContext('2d',{willReadFrequently:true});
   const W=1280,H=720;
-  const tr=new PaperTracker();
+  const foldUI=window.FoldUI;
+  let folding=true,method='lr',paper='pink',scenario='correct';
+  let tr=new FoldVision.FoldTracker(method);
   const templates={corner:[[1,.38],[.62,0]],across:[[1,.5],[0,.5]],diagonal:[[1,1],[0,0]]};
   const scenarios={main:'边转边剪',spin:'转一圈',loss:'遮挡测试'};
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
   let source='demo',scene='main',stream=null,url=null,epoch=0;
   let time=0,total=PaperDemo.duration,playing=false,clock=0,lastFrame=-1,available=false;
-  let box,rgba,result,truth,line=templates.corner.map(a=>a.slice()),drag=null,choosing=true;
+  let box,rgba,result,truth,line=templates.corner.map(a=>a.slice()),drag=null,choosing=true,retryPick=false;
   let stats,needsSeek=false,videoCount=-1,waited=0,started=false,statsAt=0;
   function notice(text=''){$('message').textContent=text;$('alert').hidden=!text;}
   $('dismiss').onclick=()=>notice();
@@ -756,6 +1530,7 @@ dialog p{color:#425455}
   const mapPoint=p=>[box.x+box.w*p[0]/small.width,box.y+box.h*p[1]/small.height];
   function resetStats(){
     stats={frames:0,shown:0,breaks:0,attempts:0,elapsed:0,intervals:0,previous:null,priorOK:false,ms:[],errors:[],jump:0};
+    stats.fold={kind:method,outcome:'search',framesByState:{},checks:[],fraction:null,unknowns:0};
     started=false;refreshStats();
   }
   function percentile(list,p){
@@ -783,12 +1558,26 @@ dialog p{color:#425455}
     $('save').disabled=!measured;
     $('quality').textContent=!measured?(source==='demo'?'播放样片，查看逐帧识别结果。':'点选纸面后开始统计。'):
       (source==='demo'&&m.demoComparedFrames?'样片纸角误差 P95 为 '+m.demoCornerP95px+' px · 已测 '+m.processed+' 帧':'已测 '+m.processed+' 帧 · 显示占比不代表跟随准确率');
+    if(folding){
+      const f=stats.fold;
+      $('rate').textContent=f.fraction==null?'—':Math.round(f.fraction*100);
+      $('losses').textContent=measured?f.unknowns:'—';
+      if(measured)$('quality').textContent='已测 '+m.processed+' 帧 · '+(f.checks.length?'最近一次核对'+(f.checks.at(-1).state==='matched'?'外形相符':'需要调整'):'等待纸张放平后核对');
+    }
     statsAt=performance.now();
   }
   $('save').onclick=()=>{
     const report={test:'纸上奇遇 · 剪线跟随',input:source==='demo'?'合成片段 · '+scenarios[scene]:source==='file'?'本地视频':'摄像头',
       date:new Date().toISOString(),resolution:[small.width,small.height],line,metrics:metrics(),
       notes:'识别耗时仅计算像素分割与四边形追踪。显示占比不等于跟随准确率。仅样片首次标定后连续追踪的帧对照四角真值，按每帧最大纸角距离统计分析像素误差，超过短边 20% 计为大误差。实拍须人工核对跳角。'};
+    if(folding){
+      report.test='纸上奇遇 · 折纸外形验证';
+      if(source==='demo')report.input='合成片段 · '+(paper==='pink'?'粉红纸':'米黄纸')+' · '+$('scenario').selectedOptions[0].text;
+      report.fold=stats.fold;
+      delete report.line;
+      for(const k of ['demoCornerP95px','demoComparedFrames','demoLargeErrorFrames','breaks','visiblePercent','drawn'])delete report.metrics[k];
+      report.notes='仅比较可见轮廓。fraction 是相对展开纸张的投影面积。checks 记录稳定状态变化，不代表折纸次数或准确率。unknowns 为无法判断事件数。识别耗时不含相机与绘制。';
+    }
     const href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=href;a.download='paper-trace-'+source+'-'+Date.now()+'.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(href),2000);
@@ -797,6 +1586,15 @@ dialog p{color:#425455}
     const s=stats;
     if(!started)return;
     s.frames++;
+    if(folding){
+      const f=s.fold,state=result.state||'search';
+      f.framesByState[state]=(f.framesByState[state]||0)+1;
+      if(state!==f.outcome){
+        if(state==='uncertain')f.unknowns++;
+        if(state==='matched'||state==='mismatch')f.checks.push({state,reason:result.reason,frame:s.frames});
+      }
+      f.outcome=state;f.fraction=result.fraction==null?null:+result.fraction.toFixed(3);
+    }
     if(s.previous!==null&&time>s.previous){s.elapsed+=time-s.previous;s.intervals++;}
     s.previous=time;
     if(cost!==null)s.ms.push(cost);
@@ -821,6 +1619,7 @@ dialog p{color:#425455}
     loss:'纸张被完全遮住时应隐藏剪线。重新出现后，需要点选纸面并确认方向。'
   };
   function feedback(reason){
+    if(folding){foldUI.show(tr,result,reason,source);return;}
     const ok=!!result?.ok;
     if($('status').dataset.mode===(ok?'ok':reason))return;
     $('status').dataset.mode=ok?'ok':reason;
@@ -853,6 +1652,7 @@ dialog p{color:#425455}
     if(!result?.ok)return;
     const k=clamp(W/(over.clientWidth||800),.9,2.75);
     draw.lineCap='round';draw.lineJoin='round';
+    if(folding){foldUI.render(draw,k,mapPoint,tr,result,$('outline').checked,time);return;}
     if($('outline').checked){
       const pts=result.corners.map(mapPoint);
       for(let i=0;i<4;i++){
@@ -874,13 +1674,13 @@ dialog p{color:#425455}
   }
   function analyze(isFrame){
     let cost=null;
-    if(choosing)result={ok:false,reason:'pick'};
+    if(choosing)result={ok:false,reason:retryPick?'invalid':'pick'};
     else if(tr.locked)result={ok:false,reason:'lost'};
     else{
       const start=performance.now();
       result=tr.update(rgba,small.width,small.height,time*1000);
       cost=performance.now()-start;
-      if(!result.ok&&!tr.prev){choosing=true;result.reason='invalid';}
+      if(!result.ok&&!(folding?tr.base:tr.prev)){choosing=true;retryPick=true;result.reason='invalid';}
     }
     if(!result.ok)drag=null;
     if(isFrame)record(cost);
@@ -891,21 +1691,25 @@ dialog p{color:#425455}
     const px=(x-box.x)/box.w,py=(y-box.y)/box.h;
     if(px<0||px>1||py<0||py>1)return;
     choosing=!tr.pick(rgba,small.width,small.height,px*small.width,py*small.height);
+    retryPick=choosing;
     swatch();
     if(choosing){result={ok:false};feedback('invalid');overlay();return;}
     analyze(false);
     if(result.ok){
+      if(folding)foldUI.preview(method,tr.base,tr.color);
       stats.attempts++;stats.previous=null;started=true;
       if(initial)stats.fromStart=true;
     }
     refreshStats();
   }
   function clearSelection(){
-    choosing=true;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
+    choosing=true;retryPick=false;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
+    if(folding){started=false;foldUI.preview(method,null,null);}
   }
   $('select').onclick=clearSelection;
   function paint(initial=false,count=true){
-    if(source==='demo')truth=PaperDemo.draw(ctx,W,H,time,scene);
+    if(source==='demo'&&folding){truth=null;FoldDemo.draw(ctx,W,H,time,method,paper,scenario);}
+    else if(source==='demo')truth=PaperDemo.draw(ctx,W,H,time,scene);
     else{
       if(video.readyState<2||!video.videoWidth)return;
       truth=null;
@@ -931,12 +1735,13 @@ dialog p{color:#425455}
     if(e.button!==0||!available||drag||needsSeek)return;
     const p=point(e);
     if(choosing||tr.locked){pick(...p);return;}
+    if(folding)return;
     const i=nearEnd(p);
     if(i<0)return;
     drag={i,id:e.pointerId};over.setPointerCapture(e.pointerId);
   };
   over.onpointermove=e=>{
-    if(!result?.ok)return;
+    if(folding||!result?.ok)return;
     const p=point(e);
     if(!drag){over.style.cursor=nearEnd(p)>=0?'grab':'default';return;}
     if(e.pointerId!==drag.id)return;
@@ -981,7 +1786,8 @@ dialog p{color:#425455}
   function buttons(){
     const cam=source==='camera'||source==='stopped';
     $('camera').innerHTML=source==='camera'?icon('stop')+'关闭摄像头':icon('camera')+'开启摄像头';
-    $('sources').hidden=source!=='demo';$('liveSource').hidden=source==='demo';
+    $('sources').hidden=source!=='demo'||folding;$('liveSource').hidden=source==='demo';
+    $('foldSources').hidden=source!=='demo'||!folding;
     $('sourceLabel').textContent=source==='demo'?'合成样片':cam?'实时画面':'本地视频';
     $('inputName').textContent=cam?'摄像头输入':'本地视频';
     $('stop').hidden=source==='stopped';
@@ -1011,7 +1817,7 @@ dialog p{color:#425455}
     playing=true;clock=performance.now()-time*1000;lastFrame=-1;buttons();
   }
   function demo(key,run=false){
-    endInput();source='demo';scene=key;total=PaperDemo.duration;time=0;setSize(W,H);
+    endInput();source='demo';scene=key;total=folding?FoldDemo.duration:PaperDemo.duration;time=0;setSize(W,H);
     choosePattern('corner');paint(true,false);buttons();
     if(run)resume();
   }
@@ -1023,6 +1829,9 @@ dialog p{color:#425455}
   function seekTo(t){
     pause();time=t;resetStats();clearSelection();
     if(source==='file'){needsSeek=true;video.currentTime=t;feedback('pending');}
+    else if(folding){
+      time=0;paint(true,false);time=t;paint(false,false);
+    }
     else{
       // 合成片段允许跳转，但只按当前帧取色，不利用轨迹真值恢复方位。
       paint(t===0,false);
@@ -1121,7 +1930,42 @@ dialog p{color:#425455}
   $('full').onclick=async()=>{try{await $('stage').requestFullscreen();}catch{notice('当前浏览器不支持全屏。');}};
   $('exit').onclick=()=>document.exitFullscreen();
   document.onfullscreenchange=()=>{$('exit').hidden=!document.fullscreenElement;};
-  demo('main');requestAnimationFrame(tick);
+  function switchMode(useFold){
+    foldUI.speechOff();
+    folding=useFold;
+    tr=folding?new FoldVision.FoldTracker(method):new PaperTracker();
+    $('foldMode').setAttribute('aria-pressed',String(folding));
+    $('cutMode').setAttribute('aria-pressed',String(!folding));
+    for(const id of ['foldOptions','foldGuide','speakRow','foldHelp'])$(id).hidden=!folding;
+    for(const id of ['cutOptions','cutGuide','cutHelp'])$(id).hidden=folding;
+    $('title').textContent=folding?'长方形折纸实验':'剪线跟随实验';
+    $('subtitle').textContent=folding?'选一种折法，跟着箭头折，再把纸放平看看结果。':'转动一张普通彩纸，看看剪线能否跟住同一个角。';
+    $('settingsTitle').textContent=folding?'选择折法':'追踪设置';
+    $('guideTitle').textContent=folding?'怎样验证折纸':'怎样验证剪线跟随';
+    $('rateTitle').textContent=folding?'可见面积约占原纸':'显示剪线占比';
+    $('lossTitle').textContent=folding?'无法判断':'定位中断';
+    over.setAttribute('aria-label',folding?'折线、方向与纸面轮廓。点击展开的彩纸取色。':'剪线与纸张定位，取色时点击彩纸，定位后可拖动端点');
+    demo('main');
+  }
+  $('foldMode').onclick=()=>{if(!folding)switchMode(true);};
+  $('cutMode').onclick=()=>{if(folding)switchMode(false);};
+  document.querySelectorAll('[data-fold]').forEach(btn=>btn.onclick=()=>{
+    if(method===btn.dataset.fold)return;
+    method=btn.dataset.fold;
+    tr=new FoldVision.FoldTracker(method);
+    document.querySelectorAll('[data-fold]').forEach(el=>el.setAttribute('aria-pressed',String(el===btn)));
+    $('scenario').querySelector('[value=third]').disabled=method==='diag';
+    if(method==='diag'&&scenario==='third')scenario=$('scenario').value='correct';
+    if(source==='demo')demo('main',playing);
+    else if(source!=='stopped'){if(source==='file')pause();clearSelection();resetStats();}
+  });
+  document.querySelectorAll('[data-color]').forEach(btn=>btn.onclick=()=>{
+    paper=btn.dataset.color;
+    document.querySelectorAll('[data-color]').forEach(el=>el.setAttribute('aria-pressed',String(el===btn)));
+    demo('main',playing);
+  });
+  $('scenario').onchange=()=>{scenario=$('scenario').value;demo('main',true);};
+  switchMode(true);requestAnimationFrame(tick);
 })();
 
 </script>

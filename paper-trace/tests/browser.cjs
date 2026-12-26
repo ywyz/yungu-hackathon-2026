@@ -39,6 +39,7 @@ async function run(){
     p.on('request',r=>{if(/^https?:/.test(r.url()))external.push(r.url());});
     p.on('console',m=>{if(m.type()==='error')console.log(m.text());});
     await p.goto(target);
+    await p.click('#cutMode');
     console.log(engine,b.version(),target);
     const status=()=>p.locator('#status').getAttribute('data-mode');
     // Inspect the rendered orange guide, independently of the tracker's state.

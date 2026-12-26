@@ -3,6 +3,7 @@
   const $ = id => document.getElementById(id);
   const {PaperTracker,project}=window.PaperVision;
   const icons={
+    fold:'M3 3h18v18H3ZM3 21 14 3M3 3l5.5 9L14 3',
     shield:'M12 2 3.8 5v6c0 5.5 4.3 9 8.2 11 4-2 8.2-5.5 8.2-11V5ZM8 12l3 3 5-6',
     help:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 5 2.3c-1.4 1.1-2 1.5-2 2.7M12 17v.1',
     upload:'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 16V3M6.5 8.5 12 3l5.5 5.5',
@@ -30,13 +31,15 @@
   const draw=over.getContext('2d');
   const small=document.createElement('canvas'),scan=small.getContext('2d',{willReadFrequently:true});
   const W=1280,H=720;
-  const tr=new PaperTracker();
+  const foldUI=window.FoldUI;
+  let folding=true,method='lr',paper='pink',scenario='correct';
+  let tr=new FoldVision.FoldTracker(method);
   const templates={corner:[[1,.38],[.62,0]],across:[[1,.5],[0,.5]],diagonal:[[1,1],[0,0]]};
   const scenarios={main:'边转边剪',spin:'转一圈',loss:'遮挡测试'};
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
   let source='demo',scene='main',stream=null,url=null,epoch=0;
   let time=0,total=PaperDemo.duration,playing=false,clock=0,lastFrame=-1,available=false;
-  let box,rgba,result,truth,line=templates.corner.map(a=>a.slice()),drag=null,choosing=true;
+  let box,rgba,result,truth,line=templates.corner.map(a=>a.slice()),drag=null,choosing=true,retryPick=false;
   let stats,needsSeek=false,videoCount=-1,waited=0,started=false,statsAt=0;
   function notice(text=''){$('message').textContent=text;$('alert').hidden=!text;}
   $('dismiss').onclick=()=>notice();
@@ -53,6 +56,7 @@
   const mapPoint=p=>[box.x+box.w*p[0]/small.width,box.y+box.h*p[1]/small.height];
   function resetStats(){
     stats={frames:0,shown:0,breaks:0,attempts:0,elapsed:0,intervals:0,previous:null,priorOK:false,ms:[],errors:[],jump:0};
+    stats.fold={kind:method,outcome:'search',framesByState:{},checks:[],fraction:null,unknowns:0};
     started=false;refreshStats();
   }
   function percentile(list,p){
@@ -80,12 +84,26 @@
     $('save').disabled=!measured;
     $('quality').textContent=!measured?(source==='demo'?'播放样片，查看逐帧识别结果。':'点选纸面后开始统计。'):
       (source==='demo'&&m.demoComparedFrames?'样片纸角误差 P95 为 '+m.demoCornerP95px+' px · 已测 '+m.processed+' 帧':'已测 '+m.processed+' 帧 · 显示占比不代表跟随准确率');
+    if(folding){
+      const f=stats.fold;
+      $('rate').textContent=f.fraction==null?'—':Math.round(f.fraction*100);
+      $('losses').textContent=measured?f.unknowns:'—';
+      if(measured)$('quality').textContent='已测 '+m.processed+' 帧 · '+(f.checks.length?'最近一次核对'+(f.checks.at(-1).state==='matched'?'外形相符':'需要调整'):'等待纸张放平后核对');
+    }
     statsAt=performance.now();
   }
   $('save').onclick=()=>{
     const report={test:'纸上奇遇 · 剪线跟随',input:source==='demo'?'合成片段 · '+scenarios[scene]:source==='file'?'本地视频':'摄像头',
       date:new Date().toISOString(),resolution:[small.width,small.height],line,metrics:metrics(),
       notes:'识别耗时仅计算像素分割与四边形追踪。显示占比不等于跟随准确率。仅样片首次标定后连续追踪的帧对照四角真值，按每帧最大纸角距离统计分析像素误差，超过短边 20% 计为大误差。实拍须人工核对跳角。'};
+    if(folding){
+      report.test='纸上奇遇 · 折纸外形验证';
+      if(source==='demo')report.input='合成片段 · '+(paper==='pink'?'粉红纸':'米黄纸')+' · '+$('scenario').selectedOptions[0].text;
+      report.fold=stats.fold;
+      delete report.line;
+      for(const k of ['demoCornerP95px','demoComparedFrames','demoLargeErrorFrames','breaks','visiblePercent','drawn'])delete report.metrics[k];
+      report.notes='仅比较可见轮廓。fraction 是相对展开纸张的投影面积。checks 记录稳定状态变化，不代表折纸次数或准确率。unknowns 为无法判断事件数。识别耗时不含相机与绘制。';
+    }
     const href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=href;a.download='paper-trace-'+source+'-'+Date.now()+'.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(href),2000);
@@ -94,6 +112,15 @@
     const s=stats;
     if(!started)return;
     s.frames++;
+    if(folding){
+      const f=s.fold,state=result.state||'search';
+      f.framesByState[state]=(f.framesByState[state]||0)+1;
+      if(state!==f.outcome){
+        if(state==='uncertain')f.unknowns++;
+        if(state==='matched'||state==='mismatch')f.checks.push({state,reason:result.reason,frame:s.frames});
+      }
+      f.outcome=state;f.fraction=result.fraction==null?null:+result.fraction.toFixed(3);
+    }
     if(s.previous!==null&&time>s.previous){s.elapsed+=time-s.previous;s.intervals++;}
     s.previous=time;
     if(cost!==null)s.ms.push(cost);
@@ -118,6 +145,7 @@
     loss:'纸张被完全遮住时应隐藏剪线。重新出现后，需要点选纸面并确认方向。'
   };
   function feedback(reason){
+    if(folding){foldUI.show(tr,result,reason,source);return;}
     const ok=!!result?.ok;
     if($('status').dataset.mode===(ok?'ok':reason))return;
     $('status').dataset.mode=ok?'ok':reason;
@@ -150,6 +178,7 @@
     if(!result?.ok)return;
     const k=clamp(W/(over.clientWidth||800),.9,2.75);
     draw.lineCap='round';draw.lineJoin='round';
+    if(folding){foldUI.render(draw,k,mapPoint,tr,result,$('outline').checked,time);return;}
     if($('outline').checked){
       const pts=result.corners.map(mapPoint);
       for(let i=0;i<4;i++){
@@ -171,13 +200,13 @@
   }
   function analyze(isFrame){
     let cost=null;
-    if(choosing)result={ok:false,reason:'pick'};
+    if(choosing)result={ok:false,reason:retryPick?'invalid':'pick'};
     else if(tr.locked)result={ok:false,reason:'lost'};
     else{
       const start=performance.now();
       result=tr.update(rgba,small.width,small.height,time*1000);
       cost=performance.now()-start;
-      if(!result.ok&&!tr.prev){choosing=true;result.reason='invalid';}
+      if(!result.ok&&!(folding?tr.base:tr.prev)){choosing=true;retryPick=true;result.reason='invalid';}
     }
     if(!result.ok)drag=null;
     if(isFrame)record(cost);
@@ -188,21 +217,25 @@
     const px=(x-box.x)/box.w,py=(y-box.y)/box.h;
     if(px<0||px>1||py<0||py>1)return;
     choosing=!tr.pick(rgba,small.width,small.height,px*small.width,py*small.height);
+    retryPick=choosing;
     swatch();
     if(choosing){result={ok:false};feedback('invalid');overlay();return;}
     analyze(false);
     if(result.ok){
+      if(folding)foldUI.preview(method,tr.base,tr.color);
       stats.attempts++;stats.previous=null;started=true;
       if(initial)stats.fromStart=true;
     }
     refreshStats();
   }
   function clearSelection(){
-    choosing=true;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
+    choosing=true;retryPick=false;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
+    if(folding){started=false;foldUI.preview(method,null,null);}
   }
   $('select').onclick=clearSelection;
   function paint(initial=false,count=true){
-    if(source==='demo')truth=PaperDemo.draw(ctx,W,H,time,scene);
+    if(source==='demo'&&folding){truth=null;FoldDemo.draw(ctx,W,H,time,method,paper,scenario);}
+    else if(source==='demo')truth=PaperDemo.draw(ctx,W,H,time,scene);
     else{
       if(video.readyState<2||!video.videoWidth)return;
       truth=null;
@@ -228,12 +261,13 @@
     if(e.button!==0||!available||drag||needsSeek)return;
     const p=point(e);
     if(choosing||tr.locked){pick(...p);return;}
+    if(folding)return;
     const i=nearEnd(p);
     if(i<0)return;
     drag={i,id:e.pointerId};over.setPointerCapture(e.pointerId);
   };
   over.onpointermove=e=>{
-    if(!result?.ok)return;
+    if(folding||!result?.ok)return;
     const p=point(e);
     if(!drag){over.style.cursor=nearEnd(p)>=0?'grab':'default';return;}
     if(e.pointerId!==drag.id)return;
@@ -278,7 +312,8 @@
   function buttons(){
     const cam=source==='camera'||source==='stopped';
     $('camera').innerHTML=source==='camera'?icon('stop')+'关闭摄像头':icon('camera')+'开启摄像头';
-    $('sources').hidden=source!=='demo';$('liveSource').hidden=source==='demo';
+    $('sources').hidden=source!=='demo'||folding;$('liveSource').hidden=source==='demo';
+    $('foldSources').hidden=source!=='demo'||!folding;
     $('sourceLabel').textContent=source==='demo'?'合成样片':cam?'实时画面':'本地视频';
     $('inputName').textContent=cam?'摄像头输入':'本地视频';
     $('stop').hidden=source==='stopped';
@@ -308,7 +343,7 @@
     playing=true;clock=performance.now()-time*1000;lastFrame=-1;buttons();
   }
   function demo(key,run=false){
-    endInput();source='demo';scene=key;total=PaperDemo.duration;time=0;setSize(W,H);
+    endInput();source='demo';scene=key;total=folding?FoldDemo.duration:PaperDemo.duration;time=0;setSize(W,H);
     choosePattern('corner');paint(true,false);buttons();
     if(run)resume();
   }
@@ -320,6 +355,9 @@
   function seekTo(t){
     pause();time=t;resetStats();clearSelection();
     if(source==='file'){needsSeek=true;video.currentTime=t;feedback('pending');}
+    else if(folding){
+      time=0;paint(true,false);time=t;paint(false,false);
+    }
     else{
       // 合成片段允许跳转，但只按当前帧取色，不利用轨迹真值恢复方位。
       paint(t===0,false);
@@ -418,5 +456,40 @@
   $('full').onclick=async()=>{try{await $('stage').requestFullscreen();}catch{notice('当前浏览器不支持全屏。');}};
   $('exit').onclick=()=>document.exitFullscreen();
   document.onfullscreenchange=()=>{$('exit').hidden=!document.fullscreenElement;};
-  demo('main');requestAnimationFrame(tick);
+  function switchMode(useFold){
+    foldUI.speechOff();
+    folding=useFold;
+    tr=folding?new FoldVision.FoldTracker(method):new PaperTracker();
+    $('foldMode').setAttribute('aria-pressed',String(folding));
+    $('cutMode').setAttribute('aria-pressed',String(!folding));
+    for(const id of ['foldOptions','foldGuide','speakRow','foldHelp'])$(id).hidden=!folding;
+    for(const id of ['cutOptions','cutGuide','cutHelp'])$(id).hidden=folding;
+    $('title').textContent=folding?'长方形折纸实验':'剪线跟随实验';
+    $('subtitle').textContent=folding?'选一种折法，跟着箭头折，再把纸放平看看结果。':'转动一张普通彩纸，看看剪线能否跟住同一个角。';
+    $('settingsTitle').textContent=folding?'选择折法':'追踪设置';
+    $('guideTitle').textContent=folding?'怎样验证折纸':'怎样验证剪线跟随';
+    $('rateTitle').textContent=folding?'可见面积约占原纸':'显示剪线占比';
+    $('lossTitle').textContent=folding?'无法判断':'定位中断';
+    over.setAttribute('aria-label',folding?'折线、方向与纸面轮廓。点击展开的彩纸取色。':'剪线与纸张定位，取色时点击彩纸，定位后可拖动端点');
+    demo('main');
+  }
+  $('foldMode').onclick=()=>{if(!folding)switchMode(true);};
+  $('cutMode').onclick=()=>{if(folding)switchMode(false);};
+  document.querySelectorAll('[data-fold]').forEach(btn=>btn.onclick=()=>{
+    if(method===btn.dataset.fold)return;
+    method=btn.dataset.fold;
+    tr=new FoldVision.FoldTracker(method);
+    document.querySelectorAll('[data-fold]').forEach(el=>el.setAttribute('aria-pressed',String(el===btn)));
+    $('scenario').querySelector('[value=third]').disabled=method==='diag';
+    if(method==='diag'&&scenario==='third')scenario=$('scenario').value='correct';
+    if(source==='demo')demo('main',playing);
+    else if(source!=='stopped'){if(source==='file')pause();clearSelection();resetStats();}
+  });
+  document.querySelectorAll('[data-color]').forEach(btn=>btn.onclick=()=>{
+    paper=btn.dataset.color;
+    document.querySelectorAll('[data-color]').forEach(el=>el.setAttribute('aria-pressed',String(el===btn)));
+    demo('main',playing);
+  });
+  $('scenario').onchange=()=>{scenario=$('scenario').value;demo('main',true);};
+  switchMode(true);requestAnimationFrame(tick);
 })();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
-  <title>纸上奇遇 · 剪线跟随实验</title>
+  <title>纸上奇遇 · 折纸与剪纸实验</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,6 +14,10 @@
     <svg viewBox="0 0 42 40" width="40" height="40" aria-hidden="true"><path d="m2 3 37 9-23 25Z" fill="#157567"/><path d="M2 3 26 18 39 12Z" fill="#69c0aa"/><path d="M2 3 16 37 14 18Z" fill="#f78a58"/><path d="M16 37 26 18 14 18Z" fill="#104b45"/></svg>
     纸上奇遇<span>手工实验室</span>
   </div>
+  <nav class="modes" aria-label="实验模式">
+    <button class="plain" id="foldMode" aria-pressed="true"><i data-icon="fold"></i>折纸验证</button>
+    <button class="plain" id="cutMode" aria-pressed="false"><i data-icon="cut"></i>剪纸验证</button>
+  </nav>
   <div class="tools">
     <span class="local"><i data-icon="shield"></i>画面仅在本机处理</span>
     <button class="plain" id="help"><i data-icon="help"></i>使用说明</button>
@@ -21,7 +25,7 @@
 </div></header>
 <main class="wrap">
   <div class="intro">
-    <div><h1>剪线跟随实验</h1><p>转动一张普通彩纸，看看剪线能否跟住同一个角。</p></div>
+    <div><h1 id="title">长方形折纸实验</h1><p id="subtitle">选一种折法，跟着箭头折，再把纸放平看看结果。</p></div>
     <div class="actions">
       <input type="file" id="file" accept="video/*" hidden>
       <button id="import"><i data-icon="upload"></i>导入视频</button>
@@ -32,7 +36,16 @@
   <div class="workspace">
     <section class="panel experiment" aria-label="跟随画面">
       <div class="topline">
-        <div id="sources" role="group" aria-label="合成片段">
+        <div id="foldSources">
+          <div role="group" aria-label="样片纸色" class="colors">
+            <button class="plain" data-color="pink" aria-pressed="true">粉红纸</button>
+            <button class="plain" data-color="cream" aria-pressed="false">米黄纸</button>
+          </div>
+          <select id="scenario" aria-label="样片动作">
+            <option value="correct">按示范折</option><option value="third">只折三分之一</option><option value="cover">遮挡再移开</option>
+          </select>
+        </div>
+        <div id="sources" hidden role="group" aria-label="合成片段">
           <button data-scene="main" class="plain" aria-pressed="true"><i data-icon="cut"></i>边转边剪</button>
           <button data-scene="spin" class="plain" aria-pressed="false"><i data-icon="rotate"></i>转一圈</button>
           <button data-scene="loss" class="plain" aria-pressed="false"><i data-icon="hand"></i>遮挡测试</button>
@@ -60,33 +73,52 @@
           <button class="plain" id="exit" hidden aria-label="退出全屏"><i data-icon="full"></i></button>
         </div>
       </div>
-      <div class="caption"><i data-icon="tip"></i><span id="tip"></span></div>
+      <div class="caption"><i data-icon="tip"></i><span id="tip" aria-live="polite"></span></div>
     </section>
     <aside>
       <section class="panel settings">
-        <div class="row"><h2>追踪设置</h2><button id="select" class="plain link"><i data-icon="pick"></i>重新取色</button></div>
+        <div class="row"><h2 id="settingsTitle">选择折法</h2><button id="select" class="plain link"><i data-icon="pick"></i>重新取色</button></div>
+        <div id="foldOptions">
+          <div class="patterns" role="group" aria-label="选择折法">
+            <button data-fold="lr" aria-pressed="true"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M21 2H40V28H21Z"/><path d="M21 2V28" stroke-dasharray="3 3"/><path d="M10 15H31m-5-5 5 5-5 5"/></svg>左右对折</button>
+            <button data-fold="tb" aria-pressed="false"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M2 15H40V28H2Z"/><path d="M2 15H40" stroke-dasharray="3 3"/><path d="M21 7V23m-5-5 5 5 5-5"/></svg>上下对折</button>
+            <button data-fold="diag" aria-pressed="false"><svg viewBox="0 0 42 30" aria-hidden="true"><rect x="2" y="2" width="38" height="26" rx="2"/><path d="M2 28 28 2H40V28Z"/><path d="M2 28 28 2" stroke-dasharray="3 3"/><path d="M9 8 24 23m0-7v7h-7"/></svg>短边斜折</button>
+          </div>
+          <div class="expect"><svg id="preview" viewBox="0 0 120 88" aria-label="折后外形预览" role="img"></svg><div><h3 id="goal">折后外形</h3><p id="step"></p></div></div>
+        </div>
         <div class="row sample"><span><b id="swatch"></b><span id="color">未取色</span></span><span id="res">480 × 270</span></div>
+        <div id="cutOptions" hidden>
         <div class="row"><h3>剪线位置</h3><button id="turn" class="plain link" title="剪线在纸面上顺时针旋转 90 度"><i data-icon="rotate"></i>换个方向</button></div>
         <div class="patterns" role="group" aria-label="剪线位置">
           <button data-path="corner" aria-pressed="true"><i data-icon="corner"></i>剪角</button>
           <button data-path="across" aria-pressed="false"><i data-icon="across"></i>平剪</button>
           <button data-path="diagonal" aria-pressed="false"><i data-icon="diagonal"></i>对角</button>
         </div>
+        </div>
         <label class="row toggle">显示纸张定位框<input id="outline" type="checkbox" role="switch" checked></label>
+        <label id="speakRow" class="row toggle">本机语音提示<input id="speak" type="checkbox" role="switch"></label>
       </section>
       <section class="panel results">
         <div class="row"><h2>本次检测</h2><button class="plain link" id="save"><i data-icon="download"></i>导出数据</button></div>
         <dl>
           <div><dt>识别帧率</dt><dd><b id="fps">—</b> 帧/秒</dd></div>
           <div><dt>平均识别耗时</dt><dd><b id="speed">—</b> ms</dd></div>
-          <div><dt>显示剪线占比</dt><dd><b id="rate">—</b> %</dd></div>
-          <div><dt>定位中断</dt><dd><b id="losses">—</b> 次</dd></div>
+          <div><dt id="rateTitle">可见面积约占原纸</dt><dd><b id="rate">—</b> %</dd></div>
+          <div><dt id="lossTitle">无法判断</dt><dd><b id="losses">—</b> 次</dd></div>
         </dl>
         <div id="quality"></div>
       </section>
     </aside>
   </div>
-  <section class="guide panel">
+  <section class="guide panel" id="foldGuide">
+    <h2>用手边的长方形纸试一试</h2>
+    <ol>
+      <li><strong>铺一块深色桌垫</strong><p>先试粉红纸，再试米黄纸。让镜头尽量正对桌面，避开强反光。</p></li>
+      <li><strong>展开纸张，点击纸面</strong><p>选好折法，整张纸横放或竖放。点击画面里的纸张取色，换纸时重新点选。</p></li>
+      <li><strong>沿虚线折，移开双手</strong><p>把纸放回原来的高度，保持一秒。只比对看得到的外形，展开后可再试。</p></li>
+    </ol>
+  </section>
+  <section class="guide panel" id="cutGuide" hidden>
     <h2>用自己的彩纸试试</h2>
     <ol>
       <li><strong>选一张纯色纸</strong><p>用蓝、绿或玫红色纸，衬一张颜色不同的桌垫。</p></li>
@@ -96,7 +128,19 @@
   </section>
 </main>
 <dialog id="instructions" aria-labelledby="guideTitle">
-  <div class="row"><h2 id="guideTitle">怎样验证剪线跟随</h2><button id="close" class="plain" aria-label="关闭说明"><i data-icon="x"></i></button></div>
+  <div class="row"><h2 id="guideTitle">怎样验证折纸</h2><button id="close" class="plain" aria-label="关闭说明"><i data-icon="x"></i></button></div>
+  <div id="foldHelp">
+    <h3>先试样片，再开摄像头</h3>
+    <p>选左右对折、上下对折或短边斜折。先播放合成样片看看动作，也可以切到误折或遮挡样片。摄像头和本地视频都要先点击展开的纸面取色。换纸、换折法或跳转视频后，请重新校准。</p>
+    <h3>粉红纸和米黄纸</h3>
+    <p>铺一块深色纯色布，避免肤色、浅木纹和白桌面。建议从电脑上方俯拍，或把纸竖在镜头前，四角入镜，长边接近水平或竖直。等相机颜色稳定再取色，保持折前折后距离相近。</p>
+    <h3>折线和目标</h3>
+    <p>从圆点向星星折，虚线是折痕。斜折时从左上角出发，把短边贴向长边。长方形会留出一截，不必剪掉。沿斜线折后看的是梯形外轮廓。</p>
+    <h3>结果怎么看</h3>
+    <p>手挡住纸面或翻折中途，程序会暂时隐藏引导。移开手、放平一秒，再看结果。“外形相符”只代表可见轮廓和尺寸接近目标。单个镜头无法证明折痕压实、夹层对齐或哪一面朝上。</p>
+    <p>比例来自画面面积估算，无法判断的次数按进入该状态计。语音仅使用设备上的中文语音。画面在本机处理，导出只含检测数据，不含图像和音频。</p>
+  </div>
+  <div id="cutHelp" hidden>
   <h3>先看样片</h3>
   <p>点击播放。画面由程序合成，识别器只读取图像像素。切到“遮挡测试”时，纸张消失后剪线应隐藏。重新露出纸面也不会自动猜方向。</p>
   <h3>接入普通摄像头，或导入本地视频</h3>
@@ -108,10 +152,15 @@
   <h3>怎样读数据</h3>
   <p>显示占比是取色后正常画出剪线的处理帧比例，不代表准确率。识别耗时不含摄像头延迟与绘制。只有合成样片有已知纸角位置可计算误差。实拍要人工核对。导出只包含数值和测试设置。</p>
   <p class="caution">本页仅验证纸面定位，不判断刀尖、安全距离或剪裁对错。请由成人操作剪刀，试剪时看纸。</p>
+  </div>
 </dialog>
 <video muted playsinline preload="auto" id="media" hidden></video>
 <script src="tracker.js"></script>
 <script src="demo.js"></script>
+<script src="fold-mask.js"></script>
+<script src="fold.js"></script>
+<script src="fold-demo.js"></script>
+<script src="fold-ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
