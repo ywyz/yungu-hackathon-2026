@@ -1,0 +1,41 @@
+{
+  "register": {
+    "status": 200,
+    "segment_code": ""
+  },
+  "rows_before_confirm": 0,
+  "confirm_status": 200,
+  "rows_after_confirm": [
+    {
+      "id": 3,
+      "date": "2026-10-09",
+      "class_name": "演示一班",
+      "child_id": 1,
+      "child_code": "K01",
+      "child_name": "幼儿甲",
+      "gender": "男",
+      "reason": "因病缺勤",
+      "medical_status": "unknown",
+      "medical_display": "待核",
+      "current_condition": "",
+      "parent_name": "",
+      "caller_teacher": "",
+      "remark": "",
+      "status": "tracking",
+      "event_id": 3,
+      "segment_code": "",
+      "contact_count": 0,
+      "last_outcome": "",
+      "connected": false,
+      "am_sick": true,
+      "pm_sick": true
+    }
+  ],
+  "notes_2026_10": 0,
+  "notes_2026_09": 5,
+  "stat07_09": {
+    "rows": 3,
+    "total_count": 16
+  },
+  "meal_cents": 16000
+}

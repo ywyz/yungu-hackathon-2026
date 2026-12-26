@@ -1,0 +1,13 @@
+{
+  "upgraded_from": "0004(仓库自带虚构演示库副本)",
+  "alembic_version": "0005",
+  "children_columns_tail": [
+    "refund_account_verified",
+    "note",
+    "exit_date"
+  ],
+  "children": 4,
+  "segments": 5,
+  "attendance": 74,
+  "followups": 2
+}

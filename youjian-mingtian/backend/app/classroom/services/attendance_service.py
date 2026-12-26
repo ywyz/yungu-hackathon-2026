@@ -14,9 +14,13 @@ from app.classroom.services.errors import BizError
 
 
 def _enrolled_children(db: Session, d: date) -> list:
-    """当日有效班籍：在园且已入园（新增幼儿不追溯已确认日）。"""
-    return [c for c in repo.basic.list_children(db)
-            if not c.enroll_date or c.enroll_date <= d]
+    """当日有效班籍：在园且已入园；离园/转班按生效日期；旧数据按既有记录保留。"""
+    return repo.basic.roster_on(db, d)[0]
+
+
+def _roster_pending_view(db: Session, children: list) -> list[dict]:
+    return [{"child_code": c.code, "child_name": c.name,
+             "note": "离园/转班生效日期待核，历史按既有记录保留"} for c in children]
 
 
 def _plan_statuses(segments, d: date) -> tuple[str, str]:
@@ -43,7 +47,7 @@ def day_view(db: Session, d: date) -> dict:
     confirmation = repo.basic.get_day_confirmation(db, d)
     confirmed = confirmation is not None
     recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
-    children = _enrolled_children(db, d)
+    children, legacy_pending = repo.basic.roster_on(db, d)
 
     counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
     rows = []
@@ -76,6 +80,8 @@ def day_view(db: Session, d: date) -> dict:
         "class_name": classroom.name if classroom else "",
         "rows": rows,
         "counts": counts,
+        # 旧库缺离园/转班生效日期：按既有记录保留历史并提示待核
+        "roster_pending_children": _roster_pending_view(db, legacy_pending),
         "pending_children": [r["child_name"] for r in rows if r["category"] == "pending"],
         "unconfirmed_count": counts["pending"],
     }
@@ -155,17 +161,23 @@ def confirm_rest(db: Session, d: date, operator: str) -> dict:
             rec.pm_status = "present"
     db.add(DayConfirmation(date=d, confirmed_at=datetime.now(), confirmed_by=operator))
     db.flush()
-    # 确认到实际病缺（含按计划落地的整天/半天病假）后生成逐日跟进
-    for c_id, (am, pm) in planned.items():
-        if "sick" in (am, pm):
-            covering = next((s for s in segments
-                             if s.child_id == c_id and s.start_date <= d <= s.end_date), None)
-            sickness_service.ensure_followups(
-                db, c_id, [d], covering.code if covering else "",
-                covering.reason if covering else "")
+    # 确认到实际病缺（按计划落地或例外登记）后生成逐日跟进；
+    # 无申请依据的病缺（考勤例外登记）也进入跟进，不生成假条
+    segments = repo.leaves.active_segments(db)
+    for c in children:
+        rec = repo.basic.record_for(db, c.id, d)
+        if rec is None or "sick" not in (rec.am_status, rec.pm_status):
+            continue
+        if repo.sickness.followup_on(db, c.id, d) is not None:
+            continue
+        covering = next((s for s in segments
+                         if s.child_id == c.id and s.start_date <= d <= s.end_date), None)
+        sickness_service.ensure_followups(
+            db, c.id, [d], covering.code if covering else "",
+            covering.reason if covering else "")
     # 实际返园自动结束病缺跟进
-    for c_id in list(planned) + [r.child_id for r in recs.values()]:
-        sickness_service.refresh_return_status(db, c_id)
+    for c in children:
+        sickness_service.refresh_return_status(db, c.id)
     db.flush()
     return {"day": day_view(db, d), "already_confirmed": False}
 
@@ -176,7 +188,8 @@ def month_view(db: Session, month: str) -> dict:
     confirmed_dates = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
     records = repo.basic.records_for_month(db, y, m)
     rec_map = {(r.child_id, r.date): r for r in records}
-    children = repo.basic.list_children(db)
+    children = repo.basic.list_children(db, active_only=False)
+    legacy_pending = {}
     days = []
     for cd in cal_days:
         d = cd.date
@@ -187,8 +200,11 @@ def month_view(db: Session, month: str) -> dict:
         confirmed = d in confirmed_dates
         counts = {"expected": 0, "full_present": 0, "partial": 0, "full_absent": 0, "pending": 0, "sick": 0}
         for c in children:
-            if c.enroll_date and c.enroll_date > d:
-                continue  # 当日尚未入园
+            # 按发生日有效班籍核算：入园前、离园/转班生效日后不计应到
+            if not repo.basic.child_valid_on(db, c, d):
+                continue
+            if c.status != "active" and not c.exit_date:
+                legacy_pending[c.code] = c  # 旧数据缺生效日期：按既有记录保留，提示待核
             r = rec_map.get((c.id, d))
             am, pm = (r.am_status, r.pm_status) if r else (None, None)
             category = classify_child_day(am, pm, confirmed)
@@ -198,7 +214,8 @@ def month_view(db: Session, month: str) -> dict:
                 counts["sick"] += 1
         days.append({"date": cal.fmt_date(d), "is_workday": True, "day_code": cd.day_code,
                      "note": cd.note, "counts": counts, "confirmed": confirmed})
-    return {"month": month, "days": days}
+    return {"month": month, "days": days,
+            "roster_pending_children": _roster_pending_view(db, list(legacy_pending.values()))}
 
 
 def child_month_detail(db: Session, child_id: int, month: str) -> dict:
@@ -212,6 +229,8 @@ def child_month_detail(db: Session, child_id: int, month: str) -> dict:
     rows = []
     present_days = absent_days = 0
     for d in workdays:
+        if not repo.basic.child_valid_on(db, child, d):
+            continue  # 发生日不在有效班籍内（入园前/离园转班生效日后）
         r = recs.get(d)
         am, pm = (r.am_status, r.pm_status) if r else (None, None)
         category = classify_child_day(am, pm, d in confirmed_dates)

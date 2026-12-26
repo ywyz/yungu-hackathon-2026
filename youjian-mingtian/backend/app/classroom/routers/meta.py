@@ -53,6 +53,7 @@ def children(db: Session = Depends(get_db)):
             "birth_date": cal.fmt_date(c.birth_date) if c.birth_date else "",
             "class_name": name,
             "enroll_date": cal.fmt_date(c.enroll_date) if c.enroll_date else "",
+            "exit_date": cal.fmt_date(c.exit_date) if c.exit_date else "",
             "status": c.status,
             "guardian_name": c.guardian_name, "guardian_phone_alias": c.guardian_phone_alias,
             "payer_name": c.payer_name, "cardholder_alias": c.cardholder_alias,
@@ -65,6 +66,20 @@ def children(db: Session = Depends(get_db)):
     return {"rows": rows}
 
 
+def _parse_child_dates(payload: ChildIn, existing: Child | None) -> tuple:
+    """入园与离园/转班日期解析与一致性校验。"""
+    enroll = cal.parse_date(payload.enroll_date) if payload.enroll_date else None
+    if payload.exit_date:
+        exit_d = cal.safe_parse_date(payload.exit_date, "离园/转班生效日期")
+        if enroll and exit_d < enroll:
+            raise BizError("离园/转班生效日期不能早于入园日期")
+    else:
+        exit_d = None
+    if existing is not None and payload.enroll_date == "" and existing.enroll_date:
+        enroll = existing.enroll_date  # 表单空串不覆盖已有入园日期
+    return enroll, exit_d
+
+
 @router.post("/children")
 def create_child(payload: ChildIn, db: Session = Depends(get_db)):
     from app.classroom.models import Child
@@ -75,11 +90,12 @@ def create_child(payload: ChildIn, db: Session = Depends(get_db)):
         code = f"K{len(existing) + 1:02d}"
     if repo.basic.get_child_by_code(db, code):
         raise BizError(f"幼儿编号 {code} 已存在（编号是唯一标识，同名幼儿需使用不同编号）")
+    enroll, exit_d = _parse_child_dates(payload, None)
     child = Child(
         code=code, name=payload.name, gender=payload.gender,
         birth_date=cal.parse_date(payload.birth_date) if payload.birth_date else None,
         classroom_id=classroom.id if classroom else 1,
-        enroll_date=cal.parse_date(payload.enroll_date) if payload.enroll_date else None,
+        enroll_date=enroll, exit_date=exit_d,
         status=payload.status, guardian_name=payload.guardian_name,
         guardian_phone_alias=payload.guardian_phone_alias, payer_name=payload.payer_name,
         cardholder_alias=payload.cardholder_alias, payment_status=payload.payment_status,
@@ -104,7 +120,7 @@ def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db))
     child.name = payload.name
     child.gender = payload.gender
     child.birth_date = cal.parse_date(payload.birth_date) if payload.birth_date else None
-    child.enroll_date = cal.parse_date(payload.enroll_date) if payload.enroll_date else None
+    child.enroll_date, child.exit_date = _parse_child_dates(payload, child)
     child.status = payload.status
     child.guardian_name = payload.guardian_name
     child.guardian_phone_alias = payload.guardian_phone_alias

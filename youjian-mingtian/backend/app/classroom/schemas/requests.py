@@ -104,6 +104,8 @@ class ChildIn(BaseModel):
     gender: str = ""
     birth_date: str = ""
     enroll_date: str = ""
+    # 离园/转班生效日期（status 为 left/transferred 时用于发生日班籍判定）
+    exit_date: str = ""
     status: str = "active"
     guardian_name: str = ""
     guardian_phone_alias: str = ""

@@ -27,6 +27,8 @@
         <StatCard label="待确认" :value="day.counts.pending" tone="warn" />
         <StatCard label="病缺（交叉统计）" :value="day.counts.sick" tone="danger" />
       </div>
+      <el-alert v-if="day?.roster_pending_children?.length" type="warning" :closable="false"
+        style="margin-top: 8px;" :title="`班籍待核：${day.roster_pending_children.map((p) => `${p.child_code} ${p.child_name}`).join('、')}（离园/转班生效日期缺失，当日按既有记录保留，请到名册补录）`" />
 
       <el-table :data="day?.rows ?? []" style="width: 100%; margin-top: 12px;" size="default">
         <el-table-column prop="child_code" label="编号" width="70" />
@@ -59,6 +61,9 @@
 
     <div class="panel">
       <h3 style="margin-top: 0;">{{ month }} 出勤日历</h3>
+      <el-alert v-if="monthRosterPending.length" type="warning" :closable="false"
+        style="margin-bottom: 8px;"
+        :title="`班籍待核：${monthRosterPending.map((p) => `${p.child_code} ${p.child_name}`).join('、')}（离园/转班生效日期缺失，历史按既有记录保留，请到名册补录）`" />
       <div class="month-grid">
         <div v-for="d in monthDays" :key="d.date" class="month-cell"
           :class="{ closed: !d.is_workday, active: d.date === date, unconfirmed: d.is_workday && !d.confirmed }"
@@ -157,7 +162,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { get, post } from "../api/client";
-import type { AttendanceRow, AuditRow, DayView, MonthViewDay, DayCounts } from "../types";
+import type { AttendanceRow, AuditRow, DayView, MonthViewDay, DayCounts, RosterPendingChild } from "../types";
 import { STATUS_LABEL } from "../types";
 import StatCard from "../components/StatCard.vue";
 import { store } from "../store";
@@ -166,6 +171,7 @@ const date = ref<string>("");
 const month = computed(() => (date.value ? date.value.slice(0, 7) : "2026-09"));
 const day = ref<DayView | null>(null);
 const monthDays = ref<MonthViewDay[]>([]);
+const monthRosterPending = ref<RosterPendingChild[]>([]);
 const audits = ref<AuditRow[]>([]);
 const exceptionVisible = ref(false);
 const exceptionTarget = ref<AttendanceRow | null>(null);
@@ -264,8 +270,10 @@ async function loadDay(): Promise<void> {
 }
 
 async function loadMonth(): Promise<void> {
-  const data = await get<{ days: MonthViewDay[] }>(`/attendance/month?month=${month.value}`);
+  const data = await get<{ days: MonthViewDay[]; roster_pending_children?: RosterPendingChild[] }>(
+    `/attendance/month?month=${month.value}`);
   monthDays.value = data.days;
+  monthRosterPending.value = data.roster_pending_children ?? [];
 }
 
 async function loadAudits(): Promise<void> {

@@ -1,0 +1,52 @@
+{
+  "first_correct": {
+    "ok": true,
+    "changed": true,
+    "code": "LS-0005",
+    "start_date": "2026-09-25",
+    "end_date": "2026-09-25",
+    "content_version": 2,
+    "active": true,
+    "merged_into": [],
+    "merge_note": "无相邻同时段同假别段，保持独立核算（同日不重复计退）"
+  },
+  "second_correct": {
+    "ok": true,
+    "changed": true,
+    "code": "LS-0005",
+    "start_date": "2026-09-25",
+    "end_date": "2026-09-25",
+    "content_version": 3,
+    "active": true,
+    "merged_into": [],
+    "merge_note": "无相邻同时段同假别段，保持独立核算（同日不重复计退）"
+  },
+  "sick_stats": {
+    "children": 2,
+    "person_days": 2,
+    "half_sessions": 3,
+    "pending_contact_count": 2,
+    "pending_contact_children": [
+      {
+        "child_id": 2,
+        "child_code": "K02",
+        "child_name": "幼儿乙"
+      },
+      {
+        "child_id": 3,
+        "child_code": "K03",
+        "child_name": "幼儿丙"
+      }
+    ],
+    "tracking_children_count": 2
+  },
+  "report11": {
+    "rows": 2,
+    "half_sessions": 3,
+    "children": 2
+  },
+  "k03_0925_attendance": {
+    "am": "sick",
+    "pm": "sick"
+  }
+}

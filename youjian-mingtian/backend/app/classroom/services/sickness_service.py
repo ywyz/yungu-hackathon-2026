@@ -99,6 +99,48 @@ def refresh_return_status(db: Session, child_id: int) -> None:
         db.flush()
 
 
+def relink_followups_after_split(db: Session, child_id: int, seg, groups, new_segments) -> None:
+    """拆段后重挂病缺行：行指向新段代码；组间有返园界限，各组独立事件。
+
+    - 每组连续工作日归属同一事件；组间（被恢复的出勤日隔开）不归并；
+    - 事件原有行全部落在同一组内时沿用原事件（保留联系归属），否则另起新事件。
+    """
+    if not groups:
+        return
+    day_to_code: dict[date, str] = {}
+    for i, g in enumerate(groups):
+        code = seg.code if i == 0 else new_segments[i - 1].code
+        for d in g:
+            day_to_code[d] = code
+    fus: dict[date, SicknessFollowup] = {}
+    event_members: dict[int, list[date]] = {}
+    for d in day_to_code:
+        fu = repo.sickness.followup_on(db, child_id, d)
+        if fu is not None:
+            fus[d] = fu
+            event_members.setdefault(fu.event_id, []).append(d)
+    for d, fu in fus.items():
+        fu.segment_code = day_to_code[d]
+    for g in groups:
+        group_set = set(g)
+        gfus = [fus[d] for d in g if d in fus]
+        if not gfus:
+            continue
+        keep = None
+        for f in gfus:
+            members = set(event_members.get(f.event_id, []))
+            if members and members <= group_set:
+                keep = f.event_id
+                break
+        if keep is None:
+            db.flush()  # 先落库，避免下一组取到同一个 max
+            keep = _next_event_id(db)
+        for f in gfus:
+            f.event_id = keep
+        db.flush()
+    db.flush()
+
+
 def _next_event_id(db: Session) -> int:
     from sqlalchemy import func
     return (db.scalar(select(func.max(SicknessFollowup.event_id))) or 0) + 1

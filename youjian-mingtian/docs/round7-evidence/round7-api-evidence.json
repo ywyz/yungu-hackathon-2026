@@ -1,0 +1,339 @@
+{
+  "base": {
+    "stat07": {
+      "rows": 3,
+      "total_count": 16
+    },
+    "meal_cents": 16000,
+    "notes": 5
+  },
+  "02_early_return_rejected": {
+    "rejections": {
+      "2026-09-01": {
+        "status": 400,
+        "detail": "返园日期不能早于请假开始日期（2026-09-07），提前返园日期须在该段有效请假工作日内"
+      },
+      "2026-09-26": {
+        "status": 400,
+        "detail": "返园日期不能晚于请假结束日期（2026-09-24），提前返园日期须在该段有效请假工作日内"
+      },
+      "2026-09-12": {
+        "status": 400,
+        "detail": "2026-09-12 不是请假段 LS-0003 内的工作日（休园/非工作日），返园日期须为有效请假工作日"
+      },
+      "(空)": {
+        "status": 400,
+        "detail": "返园日期不能为空"
+      },
+      "bad-date": {
+        "status": 400,
+        "detail": "返园日期格式不正确，应为 YYYY-MM-DD（收到：bad-date）"
+      }
+    },
+    "after": {
+      "stat07": {
+        "rows": 3,
+        "total_count": 16
+      },
+      "meal_cents": 16000,
+      "notes": 5,
+      "LS-0003": {
+        "start_date": "2026-09-07",
+        "end_date": "2026-09-24",
+        "content_version": 1,
+        "active": true
+      },
+      "adjustments": []
+    }
+  },
+  "02_change_type_merge": {
+    "before": {
+      "stat07": {
+        "rows": 3,
+        "total_count": 16
+      },
+      "meal_cents": 16000,
+      "notes": 6
+    },
+    "merge_response": {
+      "ok": true,
+      "changed": true,
+      "code": "LS-0003",
+      "start_date": "2026-09-07",
+      "end_date": "2026-09-25",
+      "content_version": 2,
+      "active": true,
+      "merged_into": [
+        "LS-0006"
+      ],
+      "merge_note": "与相邻同时段同假别段归并：['LS-0006'] 并入 LS-0003（区间 2026-09-07 ~ 2026-09-25，按整段只扣首日计退，不重复核算）"
+    },
+    "after": {
+      "stat07": {
+        "rows": 3,
+        "total_count": 17
+      },
+      "meal_cents": 17000,
+      "notes": 5,
+      "LS-0003": {
+        "start_date": "2026-09-07",
+        "end_date": "2026-09-25",
+        "content_version": 2
+      },
+      "LS-0006": {
+        "active": false,
+        "merged_into": "LS-0003"
+      }
+    },
+    "resubmit": {
+      "status": 200,
+      "stat07": {
+        "rows": 3,
+        "total_count": 17
+      },
+      "meal_cents": 17000,
+      "notes": 5,
+      "LS-0003_version": 2
+    }
+  },
+  "04_left_with_exit_date": {
+    "day_0902_counts": {
+      "expected": 4,
+      "full_present": 3,
+      "partial": 0,
+      "full_absent": 1,
+      "pending": 0,
+      "sick": 0
+    },
+    "month_expected_person_days": 76,
+    "reports_status": {
+      "06": 200,
+      "07": 200,
+      "08": 200,
+      "09": 200,
+      "10": 200
+    },
+    "ding_extend_status": 200,
+    "extend_body": {
+      "ok": true,
+      "code": "LS-0003",
+      "end_date": "2026-10-08",
+      "content_version": 2,
+      "print_status": "unprinted"
+    }
+  },
+  "04_legacy_no_exit_date": {
+    "day_0902_counts": {
+      "expected": 4,
+      "full_present": 3,
+      "partial": 0,
+      "full_absent": 1,
+      "pending": 0,
+      "sick": 0
+    },
+    "day_roster_pending": [
+      {
+        "child_code": "K03",
+        "child_name": "幼儿丙",
+        "note": "离园/转班生效日期待核，历史按既有记录保留"
+      }
+    ],
+    "month_roster_pending": [
+      {
+        "child_code": "K03",
+        "child_name": "幼儿丙",
+        "note": "离园/转班生效日期待核，历史按既有记录保留"
+      }
+    ],
+    "month_expected_person_days": 76,
+    "new_leave_rejected": {
+      "status": 400,
+      "detail": "该幼儿已标记离园但缺少离园/转班生效日期，班籍待核：请先在名册补录生效日期后再登记请假"
+    }
+  },
+  "04_wu_pre_enroll": {
+    "create_status": 200,
+    "day_0902_expected": 4,
+    "day_0925_expected": 5,
+    "pre_enroll_rejected": {
+      "status": 400,
+      "detail": "请假日期早于入园日期 2026-09-25（2026-09-21 等 4 个工作日），入园前不得登记请假"
+    },
+    "stat07": {
+      "rows": 3,
+      "total_count": 16
+    },
+    "meal_cents": 16000,
+    "notes": 5
+  },
+  "05_restore_split": {
+    "restore_response": {
+      "ok": true,
+      "changed": true,
+      "code": "LS-0006",
+      "active": true,
+      "start_date": "2026-09-23",
+      "end_date": "2026-09-23",
+      "new_segments": [
+        "LS-0007"
+      ]
+    },
+    "rows": {
+      "2026-09-23": {
+        "status": "returned",
+        "event_id": 4,
+        "segment_code": "LS-0006",
+        "contact_count": 1,
+        "connected": true
+      },
+      "2026-09-24": {
+        "status": "corrected",
+        "event_id": 3,
+        "segment_code": "LS-0006",
+        "contact_count": 0,
+        "connected": false
+      },
+      "2026-09-25": {
+        "status": "tracking",
+        "event_id": 5,
+        "segment_code": "LS-0007",
+        "contact_count": 0,
+        "connected": false
+      }
+    },
+    "pending_contact_children": [
+      {
+        "child_id": 1,
+        "child_code": "K01",
+        "child_name": "幼儿甲"
+      },
+      {
+        "child_id": 2,
+        "child_code": "K02",
+        "child_name": "幼儿乙"
+      },
+      {
+        "child_id": 3,
+        "child_code": "K03",
+        "child_name": "幼儿丙"
+      }
+    ],
+    "day_0924_k01": {
+      "child_id": 1,
+      "child_code": "K01",
+      "child_name": "幼儿甲",
+      "gender": "男",
+      "am": "present",
+      "pm": "present",
+      "category": "full_present",
+      "sick": false
+    },
+    "segments": {
+      "LS-0006": {
+        "start_date": "2026-09-23",
+        "end_date": "2026-09-23",
+        "active": true,
+        "leave_type": "sick"
+      },
+      "LS-0007": {
+        "start_date": "2026-09-25",
+        "end_date": "2026-09-25",
+        "active": true,
+        "leave_type": "sick"
+      }
+    }
+  },
+  "05_sick_personal_sick": {
+    "first_correct": {
+      "ok": true,
+      "changed": true,
+      "code": "LS-0005",
+      "start_date": "2026-09-25",
+      "end_date": "2026-09-25",
+      "content_version": 2,
+      "active": true,
+      "merged_into": [],
+      "merge_note": "无相邻同时段同假别段，保持独立核算（同日不重复计退）"
+    },
+    "second_correct": {
+      "ok": true,
+      "changed": true,
+      "code": "LS-0005",
+      "start_date": "2026-09-25",
+      "end_date": "2026-09-25",
+      "content_version": 3,
+      "active": true,
+      "merged_into": [],
+      "merge_note": "无相邻同时段同假别段，保持独立核算（同日不重复计退）"
+    },
+    "sick_stats": {
+      "children": 2,
+      "person_days": 2,
+      "half_sessions": 3,
+      "pending_contact_count": 2,
+      "pending_contact_children": [
+        {
+          "child_id": 2,
+          "child_code": "K02",
+          "child_name": "幼儿乙"
+        },
+        {
+          "child_id": 3,
+          "child_code": "K03",
+          "child_name": "幼儿丙"
+        }
+      ],
+      "tracking_children_count": 2
+    },
+    "report11": {
+      "rows": 2,
+      "half_sessions": 3,
+      "children": 2
+    },
+    "k03_0925_attendance": {
+      "am": "sick",
+      "pm": "sick"
+    }
+  },
+  "05_no_application_confirm": {
+    "register": {
+      "status": 200,
+      "segment_code": ""
+    },
+    "rows_before_confirm": 0,
+    "confirm_status": 200,
+    "rows_after_confirm": [
+      {
+        "id": 3,
+        "date": "2026-10-09",
+        "class_name": "演示一班",
+        "child_id": 1,
+        "child_code": "K01",
+        "child_name": "幼儿甲",
+        "gender": "男",
+        "reason": "因病缺勤",
+        "medical_status": "unknown",
+        "medical_display": "待核",
+        "current_condition": "",
+        "parent_name": "",
+        "caller_teacher": "",
+        "remark": "",
+        "status": "tracking",
+        "event_id": 3,
+        "segment_code": "",
+        "contact_count": 0,
+        "last_outcome": "",
+        "connected": false,
+        "am_sick": true,
+        "pm_sick": true
+      }
+    ],
+    "notes_2026_10": 0,
+    "notes_2026_09": 5,
+    "stat07_09": {
+      "rows": 3,
+      "total_count": 16
+    },
+    "meal_cents": 16000
+  }
+}

@@ -28,6 +28,12 @@ export interface AttendanceRow {
   sick: boolean;
 }
 
+export interface RosterPendingChild {
+  child_code: string;
+  child_name: string;
+  note: string;
+}
+
 export interface DayView {
   date: string;
   day_code: string;
@@ -39,6 +45,7 @@ export interface DayView {
   rows: AttendanceRow[];
   counts: DayCounts;
   pending_children: string[];
+  roster_pending_children: RosterPendingChild[];
   unconfirmed_count: number;
 }
 
@@ -71,6 +78,7 @@ export interface ChildRow {
   birth_date: string;
   class_name: string;
   enroll_date: string;
+  exit_date: string;
   status: string;
   guardian_name: string;
   guardian_phone_alias: string;

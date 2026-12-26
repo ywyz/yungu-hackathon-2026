@@ -30,6 +30,8 @@ class Child(Base):
     birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"), default=1)
     enroll_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # 离园/转班生效日期（此前班籍仍有效；旧数据缺日期时按既有记录保留并提示待核）
+    exit_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     # active 在园 / left 离园 / transferred 转班
     status: Mapped[str] = mapped_column(String(20), default="active")
     guardian_name: Mapped[str] = mapped_column(String(50), default="")

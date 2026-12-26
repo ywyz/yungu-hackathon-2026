@@ -1,0 +1,77 @@
+{
+  "restore_response": {
+    "ok": true,
+    "changed": true,
+    "code": "LS-0006",
+    "active": true,
+    "start_date": "2026-09-23",
+    "end_date": "2026-09-23",
+    "new_segments": [
+      "LS-0007"
+    ]
+  },
+  "rows": {
+    "2026-09-23": {
+      "status": "returned",
+      "event_id": 4,
+      "segment_code": "LS-0006",
+      "contact_count": 1,
+      "connected": true
+    },
+    "2026-09-24": {
+      "status": "corrected",
+      "event_id": 3,
+      "segment_code": "LS-0006",
+      "contact_count": 0,
+      "connected": false
+    },
+    "2026-09-25": {
+      "status": "tracking",
+      "event_id": 5,
+      "segment_code": "LS-0007",
+      "contact_count": 0,
+      "connected": false
+    }
+  },
+  "pending_contact_children": [
+    {
+      "child_id": 1,
+      "child_code": "K01",
+      "child_name": "幼儿甲"
+    },
+    {
+      "child_id": 2,
+      "child_code": "K02",
+      "child_name": "幼儿乙"
+    },
+    {
+      "child_id": 3,
+      "child_code": "K03",
+      "child_name": "幼儿丙"
+    }
+  ],
+  "day_0924_k01": {
+    "child_id": 1,
+    "child_code": "K01",
+    "child_name": "幼儿甲",
+    "gender": "男",
+    "am": "present",
+    "pm": "present",
+    "category": "full_present",
+    "sick": false
+  },
+  "segments": {
+    "LS-0006": {
+      "start_date": "2026-09-23",
+      "end_date": "2026-09-23",
+      "active": true,
+      "leave_type": "sick"
+    },
+    "LS-0007": {
+      "start_date": "2026-09-25",
+      "end_date": "2026-09-25",
+      "active": true,
+      "leave_type": "sick"
+    }
+  }
+}

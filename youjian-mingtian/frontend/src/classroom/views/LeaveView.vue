@@ -355,6 +355,14 @@ async function submitCorrect(): Promise<void> {
     ElMessage.warning("请选择返园日期");
     return;
   }
+  if (form.action === "early_return" && form.date
+      && !correctTarget.value.working_days.includes(form.date)) {
+    // 前后端一致校验：返园日期必须在该段有效请假工作日内
+    ElMessage.warning(
+      `返园日期 ${form.date} 不在段 ${correctTarget.value.code} 的有效请假工作日内（早于开始、晚于结束或为休园日均无效）`,
+    );
+    return;
+  }
   if (form.action === "restore_days" && !form.dates.length) {
     ElMessage.warning("请选择要恢复出勤的日期");
     return;
@@ -366,14 +374,18 @@ async function submitCorrect(): Promise<void> {
     if (form.action === "restore_days") payload.dates = form.dates;
     const res = await post(`/leaves/${correctTarget.value.id}/correct`, payload) as {
       changed?: boolean; start_date?: string; end_date?: string; active?: boolean; new_segments?: string[];
+      merged_into?: string[]; merge_note?: string;
     };
     if (!res.changed) {
       ElMessage.info("内容未变化，未产生新版本");
     } else if (form.action === "revoke") {
       ElMessage.success("已撤销请假段，出勤已恢复");
+    } else if (res.merged_into?.length) {
+      ElMessage.success(`更正完成：${res.merge_note ?? "已与相邻段归并"}`);
     } else {
       const extra = res.new_segments?.length ? `，拆分出新段 ${res.new_segments.join("、")}` : "";
-      ElMessage.success(`更正完成：区间调整为 ${res.start_date ?? ""} ~ ${res.end_date ?? ""}${extra}`);
+      const note = res.merge_note ? `（${res.merge_note}）` : "";
+      ElMessage.success(`更正完成：区间调整为 ${res.start_date ?? ""} ~ ${res.end_date ?? ""}${extra}${note}`);
     }
     correctVisible.value = false;
     await load();

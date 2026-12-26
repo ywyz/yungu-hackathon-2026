@@ -1,0 +1,26 @@
+{
+  "day_0902_counts": {
+    "expected": 4,
+    "full_present": 3,
+    "partial": 0,
+    "full_absent": 1,
+    "pending": 0,
+    "sick": 0
+  },
+  "month_expected_person_days": 76,
+  "reports_status": {
+    "06": 200,
+    "07": 200,
+    "08": 200,
+    "09": 200,
+    "10": 200
+  },
+  "ding_extend_status": 200,
+  "extend_body": {
+    "ok": true,
+    "code": "LS-0003",
+    "end_date": "2026-10-08",
+    "content_version": 2,
+    "print_status": "unprinted"
+  }
+}

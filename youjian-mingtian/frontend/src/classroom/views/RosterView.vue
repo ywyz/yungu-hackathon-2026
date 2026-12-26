@@ -15,6 +15,13 @@
         <el-table-column label="在园状态" width="80">
           <template #default="{ row }">{{ CHILD_STATUS_LABEL[row.status] ?? row.status }}</template>
         </el-table-column>
+        <el-table-column prop="exit_date" label="离园/转班生效" width="120">
+          <template #default="{ row }">
+            <span v-if="row.exit_date">{{ row.exit_date }}</span>
+            <span v-else-if="row.status !== 'active'" class="muted">待核</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="guardian_name" label="监护人" width="130" />
         <el-table-column prop="payer_name" label="缴费人" width="130" />
         <el-table-column prop="cardholder_alias" label="持卡人（别名）" width="130" />
@@ -69,6 +76,9 @@
             <el-option value="transferred" label="转班" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="form.status !== 'active'" label="离园/转班生效">
+          <el-input v-model="form.exit_date" placeholder="YYYY-MM-DD（此前班籍仍有效）" style="width: 180px;" />
+        </el-form-item>
         <el-form-item label="监护人姓名"><el-input v-model="form.guardian_name" /></el-form-item>
         <el-form-item label="联系电话（别名）"><el-input v-model="form.guardian_phone_alias" /></el-form-item>
         <el-form-item label="缴费人姓名"><el-input v-model="form.payer_name" /></el-form-item>
@@ -121,7 +131,7 @@ const isCreate = ref(true);
 const editingId = ref<number | null>(null);
 
 const emptyForm = {
-  code: "", name: "", gender: "男", birth_date: "", enroll_date: "", status: "active",
+  code: "", name: "", gender: "男", birth_date: "", enroll_date: "", exit_date: "", status: "active",
   guardian_name: "", guardian_phone_alias: "", payer_name: "", cardholder_alias: "",
   payment_status: "none", afterschool_enrolled: false, afterschool_paid: false,
   insurance_status: "unregistered", refund_account_verified: "unverified", note: "",
@@ -145,7 +155,7 @@ function openEdit(row: ChildRow): void {
   editingId.value = row.id;
   form.value = {
     code: row.code, name: row.name, gender: row.gender || "男",
-    birth_date: row.birth_date, enroll_date: row.enroll_date, status: row.status,
+    birth_date: row.birth_date, enroll_date: row.enroll_date, exit_date: row.exit_date, status: row.status,
     guardian_name: row.guardian_name, guardian_phone_alias: row.guardian_phone_alias,
     payer_name: row.payer_name, cardholder_alias: row.cardholder_alias,
     payment_status: row.payment_status,

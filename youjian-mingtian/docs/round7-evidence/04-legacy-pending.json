@@ -1,0 +1,29 @@
+{
+  "day_0902_counts": {
+    "expected": 4,
+    "full_present": 3,
+    "partial": 0,
+    "full_absent": 1,
+    "pending": 0,
+    "sick": 0
+  },
+  "day_roster_pending": [
+    {
+      "child_code": "K03",
+      "child_name": "幼儿丙",
+      "note": "离园/转班生效日期待核，历史按既有记录保留"
+    }
+  ],
+  "month_roster_pending": [
+    {
+      "child_code": "K03",
+      "child_name": "幼儿丙",
+      "note": "离园/转班生效日期待核，历史按既有记录保留"
+    }
+  ],
+  "month_expected_person_days": 76,
+  "new_leave_rejected": {
+    "status": 400,
+    "detail": "该幼儿已标记离园但缺少离园/转班生效日期，班籍待核：请先在名册补录生效日期后再登记请假"
+  }
+}

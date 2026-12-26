@@ -1,0 +1,15 @@
+{
+  "create_status": 200,
+  "day_0902_expected": 4,
+  "day_0925_expected": 5,
+  "pre_enroll_rejected": {
+    "status": 400,
+    "detail": "请假日期早于入园日期 2026-09-25（2026-09-21 等 4 个工作日），入园前不得登记请假"
+  },
+  "stat07": {
+    "rows": 3,
+    "total_count": 16
+  },
+  "meal_cents": 16000,
+  "notes": 5
+}
