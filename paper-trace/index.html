@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>纸上奇遇 · 剪线跟随实验</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand">
+    <svg viewBox="0 0 42 40" width="40" height="40" aria-hidden="true"><path d="m2 3 37 9-23 25Z" fill="#157567"/><path d="M2 3 26 18 39 12Z" fill="#69c0aa"/><path d="M2 3 16 37 14 18Z" fill="#f78a58"/><path d="M16 37 26 18 14 18Z" fill="#104b45"/></svg>
+    纸上奇遇<span>手工实验室</span>
+  </div>
+  <div class="tools">
+    <span class="local"><i data-icon="shield"></i>画面仅在本机处理</span>
+    <button class="plain" id="help"><i data-icon="help"></i>使用说明</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div class="intro">
+    <div><h1>剪线跟随实验</h1><p>转动一张普通彩纸，看看剪线能否跟住同一个角。</p></div>
+    <div class="actions">
+      <input type="file" id="file" accept="video/*" hidden>
+      <button id="import"><i data-icon="upload"></i>导入视频</button>
+      <button class="primary" id="camera"><i data-icon="camera"></i>开启摄像头</button>
+    </div>
+  </div>
+  <div id="alert" role="alert" hidden><span id="message"></span><button id="dismiss" class="plain" aria-label="关闭提示"><i data-icon="x"></i></button></div>
+  <div class="workspace">
+    <section class="panel experiment" aria-label="跟随画面">
+      <div class="topline">
+        <div id="sources" role="group" aria-label="合成片段">
+          <button data-scene="main" class="plain" aria-pressed="true"><i data-icon="cut"></i>边转边剪</button>
+          <button data-scene="spin" class="plain" aria-pressed="false"><i data-icon="rotate"></i>转一圈</button>
+          <button data-scene="loss" class="plain" aria-pressed="false"><i data-icon="hand"></i>遮挡测试</button>
+        </div>
+        <div id="liveSource" hidden>
+          <span id="inputName"></span><button class="plain link" id="back"><i data-icon="undo"></i>返回样片</button>
+        </div>
+        <button class="plain expand" title="全屏" aria-label="切换全屏" id="full"><i data-icon="full"></i></button>
+      </div>
+      <div id="stage">
+        <div id="screen">
+          <canvas id="view" width="1280" height="720" aria-label="输入画面"></canvas>
+          <canvas id="overlay" width="1280" height="720" aria-label="剪线与纸张定位，取色时点击彩纸，定位后可拖动端点"></canvas>
+          <span class="sourceLabel" id="sourceLabel">合成样片</span>
+          <span id="status" role="status"></span>
+          <div id="prompt" hidden></div>
+        </div>
+        <div class="transport">
+          <button id="play" aria-label="播放" class="plain"><i data-icon="play"></i></button>
+          <button id="again" class="plain" aria-label="从头开始" title="从头开始"><i data-icon="undo"></i></button>
+          <span id="time">00:00</span>
+          <input type="range" min="0" step=".01" value="0" max="16" id="seek" aria-label="播放位置">
+          <span id="duration">00:16</span>
+          <div id="cameraInfo" hidden><span id="dimensions"></span><button id="stop" class="plain"><i data-icon="stop"></i>关闭摄像头</button></div>
+          <button class="plain" id="exit" hidden aria-label="退出全屏"><i data-icon="full"></i></button>
+        </div>
+      </div>
+      <div class="caption"><i data-icon="tip"></i><span id="tip"></span></div>
+    </section>
+    <aside>
+      <section class="panel settings">
+        <div class="row"><h2>追踪设置</h2><button id="select" class="plain link"><i data-icon="pick"></i>重新取色</button></div>
+        <div class="row sample"><span><b id="swatch"></b><span id="color">未取色</span></span><span id="res">480 × 270</span></div>
+        <div class="row"><h3>剪线位置</h3><button id="turn" class="plain link" title="剪线在纸面上顺时针旋转 90 度"><i data-icon="rotate"></i>换个方向</button></div>
+        <div class="patterns" role="group" aria-label="剪线位置">
+          <button data-path="corner" aria-pressed="true"><i data-icon="corner"></i>剪角</button>
+          <button data-path="across" aria-pressed="false"><i data-icon="across"></i>平剪</button>
+          <button data-path="diagonal" aria-pressed="false"><i data-icon="diagonal"></i>对角</button>
+        </div>
+        <label class="row toggle">显示纸张定位框<input id="outline" type="checkbox" role="switch" checked></label>
+      </section>
+      <section class="panel results">
+        <div class="row"><h2>本次检测</h2><button class="plain link" id="save"><i data-icon="download"></i>导出数据</button></div>
+        <dl>
+          <div><dt>识别帧率</dt><dd><b id="fps">—</b> 帧/秒</dd></div>
+          <div><dt>平均识别耗时</dt><dd><b id="speed">—</b> ms</dd></div>
+          <div><dt>显示剪线占比</dt><dd><b id="rate">—</b> %</dd></div>
+          <div><dt>定位中断</dt><dd><b id="losses">—</b> 次</dd></div>
+        </dl>
+        <div id="quality"></div>
+      </section>
+    </aside>
+  </div>
+  <section class="guide panel">
+    <h2>用自己的彩纸试试</h2>
+    <ol>
+      <li><strong>选一张纯色纸</strong><p>用蓝、绿或玫红色纸，衬一张颜色不同的桌垫。</p></li>
+      <li><strong>正放，点一下纸面</strong><p>让整张纸入镜，选中纸面颜色，再拖动剪线两端。</p></li>
+      <li><strong>先转半圈，再剪一角</strong><p>请成人试剪，停剪后看屏幕，检查虚线有没有跳角。</p></li>
+    </ol>
+  </section>
+</main>
+<dialog id="instructions" aria-labelledby="guideTitle">
+  <div class="row"><h2 id="guideTitle">怎样验证剪线跟随</h2><button id="close" class="plain" aria-label="关闭说明"><i data-icon="x"></i></button></div>
+  <h3>先看样片</h3>
+  <p>点击播放。画面由程序合成，识别器只读取图像像素。切到“遮挡测试”时，纸张消失后剪线应隐藏。重新露出纸面也不会自动猜方向。</p>
+  <h3>接入普通摄像头，或导入本地视频</h3>
+  <p>用 Chrome 或 Edge 打开，允许摄像头权限。选择光线均匀的桌面，让彩纸占画面高度的一半左右。视频建议用浏览器能播放的 MP4 或 WebM。仅处理当前画面，不录音、不上传、不保留视频。</p>
+  <h3>点选颜色，检查方向</h3>
+  <p>以正放的矩形纸开始，点选远离手和阴影的纯色区域。橙点是起点，白点是终点。可拖动端点，或点“换个方向”。导入的视频可暂停选点，再继续播放。跳转进度会要求重新校准。</p>
+  <h3>怎样算跟住了</h3>
+  <p>转半圈时，原来右上角的剪线应移到左下角。手遮住一部分或剪去小角后，看它是否仍在原位置。纸弯曲、翻面、大幅裁切、快速转动、背景同色都可能引起偏移。发现跳角就停下并重新取色。</p>
+  <h3>怎样读数据</h3>
+  <p>显示占比是取色后正常画出剪线的处理帧比例，不代表准确率。识别耗时不含摄像头延迟与绘制。只有合成样片有已知纸角位置可计算误差。实拍要人工核对。导出只包含数值和测试设置。</p>
+  <p class="caution">本页仅验证纸面定位，不判断刀尖、安全距离或剪裁对错。请由成人操作剪刀，试剪时看纸。</p>
+</dialog>
+<video muted playsinline preload="auto" id="media" hidden></video>
+<script src="tracker.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

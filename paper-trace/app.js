@@ -1,0 +1,422 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const {PaperTracker,project}=window.PaperVision;
+  const icons={
+    shield:'M12 2 3.8 5v6c0 5.5 4.3 9 8.2 11 4-2 8.2-5.5 8.2-11V5ZM8 12l3 3 5-6',
+    help:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 5 2.3c-1.4 1.1-2 1.5-2 2.7M12 17v.1',
+    upload:'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 16V3M6.5 8.5 12 3l5.5 5.5',
+    download:'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5',
+    camera:'M4 6h3l2-3h6l2 3h3q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+    cut:'M9 6a3.4 3.4 0 1 1-6.8 0A3.4 3.4 0 1 1 9 6M9 18a3.4 3.4 0 1 1-6.8 0A3.4 3.4 0 1 1 9 18M8 8l13 12M8 16 21 4',
+    rotate:'M21 5v6h-6M20 10A8.5 8.5 0 1 0 19 17',
+    hand:'M8 13V5a1.6 1.6 0 0 1 3.2 0v6-8a1.6 1.6 0 0 1 3.2 0v8-6a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v6a7.7 7.7 0 0 1-14 5L2 12q0-3 2.5-2.2Z',
+    full:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+    play:'M6 4v16l14-8Z',pause:'M6 4h4v16H6ZM14 4h4v16h-4Z',stop:'M5 5h14v14H5Z',
+    undo:'M3 4v6h6M3.5 10a9 9 0 1 1 1 7',
+    tip:'M9 18h6m-5 3h4M9 15c0-2-4-3-4-7a7 7 0 1 1 14 0c0 4-4 5-4 7Z',
+    pick:'M3 21l1-5L16.5 3.5a2.8 2.8 0 1 1 4 4L8 20ZM12 5l7 7',
+    x:'M5 5l14 14M5 19 19 5',
+    corner:'M12 3l9 9',across:'M3 12h18',diagonal:'M3 21 21 3'
+  };
+  function icon(id){
+    const line=['corner','diagonal','across'].includes(id);
+    const fill=['play','pause','stop'].includes(id);
+    return '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="'+(line?1.5:1.8)+'" fill="'+(fill?'currentColor':'none')+'" stroke-linecap="round" stroke-linejoin="round">'+(line?'<rect x="3" y="3" width="18" height="18" rx="2"/>':'')+'<path '+(line?'stroke-dasharray="2 2.5" stroke="#e86a30" stroke-width="2"':'')+' d="'+icons[id]+'"/></svg>';
+  }
+  document.querySelectorAll('i[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
+  const view=$('view'),over=$('overlay'),video=$('media');
+  const ctx=view.getContext('2d',{alpha:false,willReadFrequently:true});
+  const draw=over.getContext('2d');
+  const small=document.createElement('canvas'),scan=small.getContext('2d',{willReadFrequently:true});
+  const W=1280,H=720;
+  const tr=new PaperTracker();
+  const templates={corner:[[1,.38],[.62,0]],across:[[1,.5],[0,.5]],diagonal:[[1,1],[0,0]]};
+  const scenarios={main:'边转边剪',spin:'转一圈',loss:'遮挡测试'};
+  const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
+  let source='demo',scene='main',stream=null,url=null,epoch=0;
+  let time=0,total=PaperDemo.duration,playing=false,clock=0,lastFrame=-1,available=false;
+  let box,rgba,result,truth,line=templates.corner.map(a=>a.slice()),drag=null,choosing=true;
+  let stats,needsSeek=false,videoCount=-1,waited=0,started=false,statsAt=0;
+  function notice(text=''){$('message').textContent=text;$('alert').hidden=!text;}
+  $('dismiss').onclick=()=>notice();
+  $('help').onclick=()=>$('instructions').showModal();
+  $('close').onclick=()=>$('instructions').close();
+  function setSize(w,h){
+    const k=Math.min(W/w,H/h),rw=Math.round(w*k),rh=Math.round(h*k);
+    box={x:Math.floor((W-rw)/2),y:Math.floor((H-rh)/2),w:rw,h:rh};
+    small.height=270;small.width=Math.round(270*rw/rh);
+    $('res').textContent=small.width+' × '+small.height;
+    $('dimensions').textContent=w+' × '+h+' · 本机处理';
+    ctx.fillStyle='#1b2423';ctx.fillRect(0,0,W,H);
+  }
+  const mapPoint=p=>[box.x+box.w*p[0]/small.width,box.y+box.h*p[1]/small.height];
+  function resetStats(){
+    stats={frames:0,shown:0,breaks:0,attempts:0,elapsed:0,intervals:0,previous:null,priorOK:false,ms:[],errors:[],jump:0};
+    started=false;refreshStats();
+  }
+  function percentile(list,p){
+    if(!list.length)return null;
+    const data=list.slice().sort((a,b)=>a-b);
+    return +data[Math.ceil(data.length*p)-1].toFixed(2);
+  }
+  function metrics(){
+    const s=stats;
+    return {
+      processed:s.frames,drawn:s.shown,visiblePercent:s.frames?+(100*s.shown/s.frames).toFixed(1):null,
+      updatesPerSecond:s.elapsed>0?+(s.intervals/s.elapsed).toFixed(1):null,
+      meanAlgorithmMs:s.ms.length?+(s.ms.reduce((a,b)=>a+b,0)/s.ms.length).toFixed(2):null,
+      p95AlgorithmMs:percentile(s.ms,.95),breaks:s.breaks,calibrations:s.attempts,
+      demoCornerP95px:percentile(s.errors,.95),demoComparedFrames:s.errors.length,
+      demoLargeErrorFrames:s.errors.length?s.jump:null
+    };
+  }
+  function refreshStats(){
+    const m=metrics(), measured=!!m.processed;
+    $('fps').textContent=m.updatesPerSecond??'—';
+    $('speed').textContent=m.meanAlgorithmMs??'—';
+    $('rate').textContent=m.visiblePercent??'—';
+    $('losses').textContent=measured?m.breaks:'—';
+    $('save').disabled=!measured;
+    $('quality').textContent=!measured?(source==='demo'?'播放样片，查看逐帧识别结果。':'点选纸面后开始统计。'):
+      (source==='demo'&&m.demoComparedFrames?'样片纸角误差 P95 为 '+m.demoCornerP95px+' px · 已测 '+m.processed+' 帧':'已测 '+m.processed+' 帧 · 显示占比不代表跟随准确率');
+    statsAt=performance.now();
+  }
+  $('save').onclick=()=>{
+    const report={test:'纸上奇遇 · 剪线跟随',input:source==='demo'?'合成片段 · '+scenarios[scene]:source==='file'?'本地视频':'摄像头',
+      date:new Date().toISOString(),resolution:[small.width,small.height],line,metrics:metrics(),
+      notes:'识别耗时仅计算像素分割与四边形追踪。显示占比不等于跟随准确率。仅样片首次标定后连续追踪的帧对照四角真值，按每帧最大纸角距离统计分析像素误差，超过短边 20% 计为大误差。实拍须人工核对跳角。'};
+    const href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=href;a.download='paper-trace-'+source+'-'+Date.now()+'.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(href),2000);
+  };
+  function record(cost){
+    const s=stats;
+    if(!started)return;
+    s.frames++;
+    if(s.previous!==null&&time>s.previous){s.elapsed+=time-s.previous;s.intervals++;}
+    s.previous=time;
+    if(cost!==null)s.ms.push(cost);
+    if(!result.ok && s.priorOK)s.breaks++;
+    s.priorOK=result.ok;
+    if(result.ok){
+      s.shown++;
+      if(truth && truth.visible && s.attempts===1 && source==='demo' && s.fromStart){
+        // 合成真值在算法返回之后才参与评分，绝不用于绘制剪线或纠正方向。
+        const expected=truth.corners.map(p=>p.map(n=>n*small.width/W));
+        const max=Math.max(...expected.map(([x,y],i)=>Math.hypot(x-result.corners[i][0],y-result.corners[i][1])));
+        s.errors.push(max);
+        const short=Math.min(...expected.map(([x,y],i)=>Math.hypot(x-expected[(i+1)%4][0],y-expected[(i+1)%4][1])));
+        if(max>short*.2)s.jump++;
+      }
+    }
+    if(performance.now()-statsAt>350)refreshStats();
+  }
+  const hints={
+    main:'橙点是起点，白点是终点。拖动端点可调节剪线，播放后观察它是否跟住纸角。',
+    spin:'观察纸张转过半圈、再转回起点后，剪线有没有跳到另一个纸角。',
+    loss:'纸张被完全遮住时应隐藏剪线。重新出现后，需要点选纸面并确认方向。'
+  };
+  function feedback(reason){
+    const ok=!!result?.ok;
+    if($('status').dataset.mode===(ok?'ok':reason))return;
+    $('status').dataset.mode=ok?'ok':reason;
+    $('status').className=ok?'ok':'';
+    const labels={pick:'等待取色',invalid:'未识别纸张',lost:'定位中断',uncertain:'暂时遮挡',pending:'正在载入',delay:'等待画面'};
+    $('status').textContent=ok?'纸张已定位':labels[reason]||'等待取色';
+    const prompts={pick:'请正放彩纸，点击纸面中间取色',invalid:'请选对比鲜明的纯色纸，整张入镜后再点一次',
+      lost:'剪线已隐藏 · 正放彩纸，点击纸面重新确认方向',uncertain:'暂时看不清纸边',pending:'正在等待画面…',delay:'画面已停滞，剪线暂时隐藏'};
+    $('prompt').hidden=ok;
+    $('prompt').textContent=ok?'':prompts[reason]||'';
+    $('tip').textContent=source==='demo'?hints[scene]:'橙点是起点，白点是终点。拖动端点可微调，若跟错角请停下并重新取色。';
+    over.style.cursor=ok?'default':'crosshair';
+  }
+  function swatch(){
+    const hex=tr.color?'#'+tr.color.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase():'';
+    $('swatch').style.background=hex||'';
+    $('color').textContent=hex||'未取色';
+  }
+  function pen(a,b,color,width,dash=[]){
+    draw.beginPath();draw.moveTo(...a);draw.lineTo(...b);
+    draw.lineWidth=width;draw.strokeStyle=color;draw.setLineDash(dash);draw.stroke();
+  }
+  function circle([x,y],r,fill,border,k){
+    draw.beginPath();draw.arc(x,y,r,0,2*Math.PI);draw.fillStyle=fill;draw.fill();
+    draw.setLineDash([]);draw.lineWidth=2*k;draw.strokeStyle=border;draw.stroke();
+  }
+  const endpoints=()=>line.map(p=>mapPoint(project(result.corners,...p)));
+  function overlay(){
+    draw.clearRect(0,0,W,H);
+    if(!result?.ok)return;
+    const k=clamp(W/(over.clientWidth||800),.9,2.75);
+    draw.lineCap='round';draw.lineJoin='round';
+    if($('outline').checked){
+      const pts=result.corners.map(mapPoint);
+      for(let i=0;i<4;i++){
+        const a=pts[i],b=pts[(i+1)%4];
+        pen(a,b,'rgba(16,54,50,.40)',2*k);
+        pen(a,b,'rgba(255,255,255,.9)',1.35*k,[3*k,5*k]);
+        for(const c of [a,b]){
+          const other=c===a?b:a;
+          const f=Math.min(.13,14*k/Math.hypot(a[0]-b[0],a[1]-b[1]));
+          pen(c,[c[0]+(other[0]-c[0])*f,c[1]+(other[1]-c[1])*f],'#fff',2.5*k);
+        }
+      }
+    }
+    const [a,b]=endpoints();
+    draw.shadowColor='rgba(62,34,11,.25)';draw.shadowBlur=3*k;
+    pen(a,b,'#fff',5.5*k);draw.shadowBlur=0;
+    pen(a,b,'#ff632c',3.6*k,[8*k,7*k]);
+    circle(a,6*k,'#ff6228','#fff',k);circle(b,6*k,'#fff','#f5682c',k);
+  }
+  function analyze(isFrame){
+    let cost=null;
+    if(choosing)result={ok:false,reason:'pick'};
+    else if(tr.locked)result={ok:false,reason:'lost'};
+    else{
+      const start=performance.now();
+      result=tr.update(rgba,small.width,small.height,time*1000);
+      cost=performance.now()-start;
+      if(!result.ok&&!tr.prev){choosing=true;result.reason='invalid';}
+    }
+    if(!result.ok)drag=null;
+    if(isFrame)record(cost);
+    feedback(result.reason);overlay();
+  }
+  function pick(x,y,initial=false){
+    if(!available||!rgba)return;
+    const px=(x-box.x)/box.w,py=(y-box.y)/box.h;
+    if(px<0||px>1||py<0||py>1)return;
+    choosing=!tr.pick(rgba,small.width,small.height,px*small.width,py*small.height);
+    swatch();
+    if(choosing){result={ok:false};feedback('invalid');overlay();return;}
+    analyze(false);
+    if(result.ok){
+      stats.attempts++;stats.previous=null;started=true;
+      if(initial)stats.fromStart=true;
+    }
+    refreshStats();
+  }
+  function clearSelection(){
+    choosing=true;drag=null;tr.reset();swatch();result=null;overlay();feedback('pick');
+  }
+  $('select').onclick=clearSelection;
+  function paint(initial=false,count=true){
+    if(source==='demo')truth=PaperDemo.draw(ctx,W,H,time,scene);
+    else{
+      if(video.readyState<2||!video.videoWidth)return;
+      truth=null;
+      ctx.drawImage(video,box.x,box.y,box.w,box.h);
+    }
+    available=true;$('select').disabled=false;
+    scan.drawImage(view,box.x,box.y,box.w,box.h,0,0,small.width,small.height);
+    rgba=scan.getImageData(0,0,small.width,small.height).data;
+    if(initial)pick(W/2,H/2,true);
+    else analyze(count);
+    syncTime();
+  }
+  function point(ev){
+    const rect=over.getBoundingClientRect();
+    return [(ev.clientX-rect.x)*W/rect.width,(ev.clientY-rect.y)*H/rect.height];
+  }
+  function nearEnd(p){
+    if(!result?.ok)return -1;
+    const d=endpoints().map(([x,y])=>Math.hypot(p[0]-x,p[1]-y)*over.clientWidth/W);
+    return Math.min(...d)<24?Number(d[1]<d[0]):-1;
+  }
+  over.onpointerdown=e=>{
+    if(e.button!==0||!available||drag||needsSeek)return;
+    const p=point(e);
+    if(choosing||tr.locked){pick(...p);return;}
+    const i=nearEnd(p);
+    if(i<0)return;
+    drag={i,id:e.pointerId};over.setPointerCapture(e.pointerId);
+  };
+  over.onpointermove=e=>{
+    if(!result?.ok)return;
+    const p=point(e);
+    if(!drag){over.style.cursor=nearEnd(p)>=0?'grab':'default';return;}
+    if(e.pointerId!==drag.id)return;
+    const uv=project(result.corners,(p[0]-box.x)*small.width/box.w,(p[1]-box.y)*small.height/box.h,true)
+      .map(x=>clamp(x,0,1));
+    const other=line[1-drag.i];
+    if(Math.hypot(uv[0]-other[0],uv[1]-other[1])<.1)return;
+    line[drag.i]=uv;markPattern('');overlay();
+  };
+  over.onlostpointercapture=()=>{drag=null;};
+  function markPattern(key){
+    document.querySelectorAll('[data-path]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.path===key)));
+  }
+  function choosePattern(key){
+    line=templates[key].map(p=>p.slice());markPattern(key);overlay();
+  }
+  document.querySelectorAll('[data-path]').forEach(b=>b.onclick=()=>choosePattern(b.dataset.path));
+  $('turn').onclick=()=>{line=line.map(([u,v])=>[1-v,u]);overlay();};
+  $('outline').onchange=overlay;
+  new ResizeObserver(overlay).observe(over);
+
+  // Source changes invalidate pending camera permissions and callbacks.
+  function endInput(){
+    epoch++;playing=false;available=false;rgba=null;needsSeek=false;lastFrame=-1;videoCount=-1;
+    $('select').disabled=true;
+    video.onloadeddata=video.onended=video.onerror=video.onseeked=video.onresize=null;
+    if(stream)for(const track of stream.getTracks()){track.onended=null;track.stop();}
+    stream=null;
+    video.pause();video.srcObject=null;video.removeAttribute('src');video.load();
+    if(url)URL.revokeObjectURL(url);
+    url=null;
+    clearSelection();resetStats();notice();
+    $('camera').disabled=false;
+  }
+  const fmt=t=>Math.floor(t/60).toString().padStart(2,'0')+':'+Math.floor(t%60).toString().padStart(2,'0');
+  function syncTime(){
+    $('time').textContent=fmt(time);
+    $('duration').textContent=fmt(total);
+    $('seek').max=total||1;$('seek').value=time;
+    $('seek').style.setProperty('--progress',(total?100*time/total:0)+'%');
+  }
+  function buttons(){
+    const cam=source==='camera'||source==='stopped';
+    $('camera').innerHTML=source==='camera'?icon('stop')+'关闭摄像头':icon('camera')+'开启摄像头';
+    $('sources').hidden=source!=='demo';$('liveSource').hidden=source==='demo';
+    $('sourceLabel').textContent=source==='demo'?'合成样片':cam?'实时画面':'本地视频';
+    $('inputName').textContent=cam?'摄像头输入':'本地视频';
+    $('stop').hidden=source==='stopped';
+    if(source==='stopped'){
+      $('inputName').textContent='摄像头已关闭';
+      $('sourceLabel').textContent='本次实测结束';
+      $('dimensions').textContent='摄像头已释放 · 可导出本次数据';
+    }
+    $('cameraInfo').hidden=!cam;
+    for(const id of ['play','again','time','duration','seek'])$(id).hidden=cam;
+    $('play').innerHTML=icon(playing?'pause':'play');
+    $('play').setAttribute('aria-label',playing?'暂停':time>=total?'重播':'播放');
+    $('play').title=$('play').getAttribute('aria-label');
+    $('seek').disabled=source==='file'&&!Number.isFinite(video.duration);
+    document.querySelectorAll('[data-scene]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.scene===scene)));
+    syncTime();
+  }
+  function pause(){
+    playing=false;
+    if(source==='file')video.pause();
+    stats.previous=null;buttons();refreshStats();
+  }
+  function resume(){
+    if(source==='camera'||!available)return;
+    if(time>=total-.01){restart(true);return;}
+    if(source==='file')video.play().catch(()=>{if(source==='file'){pause();notice('无法播放此视频，请换用浏览器支持的格式。');}});
+    playing=true;clock=performance.now()-time*1000;lastFrame=-1;buttons();
+  }
+  function demo(key,run=false){
+    endInput();source='demo';scene=key;total=PaperDemo.duration;time=0;setSize(W,H);
+    choosePattern('corner');paint(true,false);buttons();
+    if(run)resume();
+  }
+  function restart(run){
+    if(source==='demo'){
+      pause();resetStats();time=0;paint(true,false);buttons();if(run)resume();
+    }else if(source==='file'){seekTo(0);}
+  }
+  function seekTo(t){
+    pause();time=t;resetStats();clearSelection();
+    if(source==='file'){needsSeek=true;video.currentTime=t;feedback('pending');}
+    else{
+      // 合成片段允许跳转，但只按当前帧取色，不利用轨迹真值恢复方位。
+      paint(t===0,false);
+    }
+    syncTime();
+  }
+  $('seek').oninput=e=>seekTo(+e.target.value);
+  $('play').onclick=()=>playing?pause():resume();
+  $('again').onclick=()=>restart(false);
+  function stopCamera(){
+    if(source!=='camera')return;
+    if(!available){demo('main');return;}
+    epoch++;playing=false;available=false;rgba=null;drag=null;result=null;
+    video.onresize=null;
+    for(const track of stream.getTracks()){track.onended=null;track.stop();}
+    stream=null;video.pause();video.srcObject=null;
+    source='stopped';tr.reset();scan.clearRect(0,0,small.width,small.height);
+    ctx.fillStyle='#213b37';ctx.fillRect(0,0,W,H);overlay();
+    $('select').disabled=true;$('status').className='';$('status').dataset.mode='stopped';
+    $('status').textContent='已关闭';$('prompt').hidden=false;
+    $('prompt').textContent=stats.frames?'已清除画面，检测数据保留至下一次测试':'已清除画面';
+    $('tip').textContent='可以导出本次检测数据，或重新开启摄像头开始下一次验证。';
+    buttons();refreshStats();
+  }
+  $('back').onclick=()=>demo('main');
+  $('stop').onclick=stopCamera;
+  document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=()=>demo(b.dataset.scene,true));
+  function pending(kind){
+    endInput();source=kind;time=0;total=0;
+    ctx.fillStyle='#243a36';ctx.fillRect(0,0,W,H);feedback('pending');buttons();
+  }
+  function fail(text){demo('main');notice(text);}
+  function loaded(){
+    if(!video.videoWidth||!video.videoHeight)return;
+    setSize(video.videoWidth,video.videoHeight);clearSelection();
+    if(source==='file')total=Number.isFinite(video.duration)?video.duration:Math.max(time,1);
+    paint(false,false);buttons();
+  }
+  $('camera').onclick=async()=>{
+    if(source==='camera'){stopCamera();return;}
+    if(!navigator.mediaDevices?.getUserMedia){
+      notice('当前页面无法使用摄像头。请用 Chrome 或 Edge 直接打开本地文件，或通过 HTTPS / localhost 访问。');return;
+    }
+    pending('camera');const current=epoch;
+    try{
+      const feed=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},audio:false});
+      if(current!==epoch){feed.getTracks().forEach(t=>t.stop());return;}
+      stream=feed;video.srcObject=feed;
+      feed.getVideoTracks()[0].onended=()=>{if(current===epoch){stopCamera();notice('摄像头已断开，请检查连接后重试。');}};
+      await video.play();
+      if(current!==epoch)return;
+      loaded();playing=true;waited=performance.now();
+      video.onresize=()=>{if(video.videoWidth&&current===epoch)loaded();};
+    }catch(err){
+      if(current!==epoch)return;
+      const errors={NotAllowedError:'未获得摄像头权限，请在浏览器中允许访问后重试。',NotFoundError:'没有找到摄像头。接好摄像头后重试，或导入本地视频。',NotReadableError:'摄像头可能正被其他应用占用，请先释放设备后重试。'};
+      fail(errors[err.name]||'无法开启摄像头，请检查设备或改用本地视频。');
+    }
+  };
+  $('import').onclick=()=>$('file').click();
+  $('file').onchange=()=>{
+    const f=$('file').files[0];$('file').value='';if(!f)return;
+    pending('file');const current=epoch;
+    video.onerror=()=>{if(epoch===current)fail('无法读取视频。请尝试 H.264 编码的 MP4 或 WebM 文件。');};
+    video.onloadeddata=()=>{if(epoch===current)loaded();};
+    video.onseeked=()=>{if(epoch===current){needsSeek=false;time=video.currentTime;paint(false,false);}};
+    video.onended=()=>{if(epoch===current){time=video.currentTime;total=time;pause();}};
+    url=URL.createObjectURL(f);video.src=url;
+  };
+  function tick(now){
+    requestAnimationFrame(tick);
+    if(!playing||needsSeek||document.hidden||!available)return;
+    if(lastFrame!==-1 && now-lastFrame<31)return;
+    if(source==='demo'){
+      time=Math.min(total,(now-clock)/1000);time=Math.max(0,time);
+    }else{
+      const count=video.getVideoPlaybackQuality?.().totalVideoFrames;
+      if(video.readyState<2 || (count?count===videoCount:video.currentTime===time)){
+        if(source==='camera'&&now-waited>400&&result?.ok){
+          tr.locked=true;result=null;feedback('delay');overlay();
+        }
+        return;
+      }
+      videoCount=count;waited=now;
+      time=source==='camera'?now/1000:video.currentTime;
+      if(source==='file'&&!Number.isFinite(video.duration))total=time+1;
+    }
+    lastFrame=now;paint();
+    if(source==='demo'&&time>=total)pause();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && source==='camera'){stopCamera();notice('切换到后台后已关闭摄像头。');}
+    else if(document.hidden&&playing)pause();
+  });
+  window.addEventListener('pagehide',()=>{if(source==='camera')demo('main');});
+  $('full').onclick=async()=>{try{await $('stage').requestFullscreen();}catch{notice('当前浏览器不支持全屏。');}};
+  $('exit').onclick=()=>document.exitFullscreen();
+  document.onfullscreenchange=()=>{$('exit').hidden=!document.fullscreenElement;};
+  demo('main');requestAnimationFrame(tick);
+})();
