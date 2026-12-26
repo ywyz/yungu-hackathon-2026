@@ -82,6 +82,8 @@ def _set_attendance(db: Session, child_id: int, d: date, am: str, pm: str,
         db.flush()
     _audit(db, "attendance", f"{child_id}:{cal.fmt_date(d)}", action,
            before, {"date": cal.fmt_date(d), "am": am, "pm": pm}, operator)
+    # 实际出勤变化可能构成返园界限：同步结束病缺跟进
+    sickness_service.refresh_return_status(db, child_id)
 
 
 def _next_code(db: Session) -> str:
@@ -196,6 +198,11 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
                 target.print_status = "reprint_needed"
             target.content_version += 1
             target.updated_at = datetime.now()
+            # 病缺登记行的段引用随合并更新
+            if leave_type == "sick":
+                fu = repo.sickness.followup_on(db, child.id, s.start_date)
+                if fu is not None and fu.segment_code == s.code:
+                    fu.segment_code = target.code
 
     # 考勤同步：已到处理日的日期按段同步缺勤；未来计划不提前点名
     _sync_attendance(db, child.id, cal.working_days_in_range(workdays, target.start_date, target.end_date),

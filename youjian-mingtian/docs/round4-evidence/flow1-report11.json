@@ -1,0 +1,28 @@
+﻿{
+    "rows":  [
+                 {
+                     "child_code":  "K02",
+                     "medical_display":  "å¦",
+                     "parent_name":  "ä¹å®¶é¿ï¼æ¼ç¤ºï¼",
+                     "caller_teacher":  "æèå¸",
+                     "remark":  ""
+                 },
+                 {
+                     "child_code":  "K03",
+                     "medical_display":  "æ¯",
+                     "parent_name":  "ä¸å®¶é¿ï¼æ¼ç¤ºï¼",
+                     "caller_teacher":  "æèå¸",
+                     "remark":  "æªæ¥éï¼ç¨åéæ¨"
+                 }
+             ],
+    "stats":  {
+                  "children":  2,
+                  "person_days":  2,
+                  "half_sessions":  3,
+                  "pending_contact_count":  0,
+                  "pending_contact_children":  [
+
+                                               ],
+                  "tracking_children_count":  2
+              }
+}

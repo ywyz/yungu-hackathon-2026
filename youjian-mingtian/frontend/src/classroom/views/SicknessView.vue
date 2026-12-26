@@ -39,8 +39,8 @@
         <el-table-column prop="remark" label="K 备注" min-width="100" />
         <el-table-column label="跟进状态" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'returned' ? 'success' : 'warning'" effect="plain">
-              {{ row.status === "returned" ? "已返园" : "跟进中" }}
+            <el-tag size="small" :type="row.status === 'returned' ? 'success' : row.status === 'corrected' ? 'info' : 'warning'" effect="plain">
+              {{ row.status === "returned" ? "已返园" : row.status === "corrected" ? "已更正" : "跟进中" }}
             </el-tag>
           </template>
         </el-table-column>
@@ -61,6 +61,9 @@
     <el-dialog v-model="contactVisible" title="登记家长联系" width="480px">
       <p style="margin-top: 0;">{{ contactTarget?.child_name }} · {{ contactTarget?.date }} · 第 {{ (contactTarget?.contact_count ?? 0) + 1 }} 次联系</p>
       <el-form label-width="110px">
+        <el-form-item label="本次电访老师">
+          <el-input v-model="contactForm.teacher" placeholder="确认本次实际电访的老师姓名" style="width: 220px;" />
+        </el-form-item>
         <el-form-item label="联系结果">
           <el-radio-group v-model="contactForm.outcome">
             <el-radio value="connected">已接通</el-radio>
@@ -88,10 +91,10 @@
         </el-form-item>
       </el-form>
       <el-alert v-if="contactForm.outcome === 'not_connected'" type="info" :closable="false"
-        title="未接通时不能填写家长姓名、就医情况或目前状况" />
+        title="未接通时不能填写家长姓名、就医情况或目前状况；J 记录电访老师、K 记录备注" />
       <template #footer>
         <el-button @click="contactVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitContact">保存联系记录</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="submitContact">保存联系记录</el-button>
       </template>
     </el-dialog>
 
@@ -108,7 +111,7 @@
     </el-dialog>
 
     <el-dialog v-model="printVisible" title="因病缺勤追踪登记表（11 号 · A4 横向）" width="90%" top="4vh">
-      <el-table :data="rows" size="small" border v-if="rows.length">
+      <el-table :data="printRows" size="small" border v-if="printRows.length">
         <el-table-column prop="date" label="B 日期" width="95" />
         <el-table-column prop="class_name" label="C 班级" width="85" />
         <el-table-column prop="child_name" label="D 幼儿姓名" width="95" />
@@ -122,17 +125,17 @@
         <el-table-column prop="caller_teacher" label="J 电访老师" width="85" />
         <el-table-column prop="remark" label="K 备注" min-width="95" />
       </el-table>
-      <p class="muted" v-else>当前范围内没有病缺登记行。</p>
+      <p class="muted" v-else>当前范围内没有病缺登记行（已更正的行不列入 11 号表，可在列表中回看）。</p>
       <template #footer>
         <el-button @click="printVisible = false">取消（不标记）</el-button>
-        <el-button type="primary" :disabled="!rows.length" @click="printCurrent">打印 / 另存为 PDF（A4 横向 B-K）</el-button>
+        <el-button type="primary" :disabled="!printRows.length" @click="printCurrent">打印 / 另存为 PDF（A4 横向 B-K）</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post } from "../api/client";
 import type { ContactLogRow, SicknessList, SicknessRow } from "../types";
@@ -150,11 +153,15 @@ const historyVisible = ref(false);
 const historyRows = ref<ContactLogRow[]>([]);
 const printVisible = ref(false);
 
+// 11 号表不列已更正（改为事假等）的行；模块列表保留可回看
+const printRows = computed(() => rows.value.filter((r) => r.status !== "corrected"));
+
 const contactForm = ref({
   outcome: "connected" as "connected" | "not_connected",
   teacher: "林老师", parent_name: "", medical_status: "", condition: "",
-  next_reminder: "", note: "",
+  next_reminder: "", note: "", submission_id: "",
 });
+const submitting = ref(false);
 
 async function load(): Promise<void> {
   if (!range.value?.[0]) return;
@@ -180,12 +187,20 @@ function openContact(row: SicknessRow): void {
   contactForm.value = {
     outcome: "connected", teacher: store.meta?.teacher_name || "林老师",
     parent_name: "", medical_status: "", condition: "", next_reminder: "", note: "",
+    // 每次打开生成新的提交标识：后端按标识防重，真正再次联系可记录相同文字
+    submission_id: crypto.randomUUID(),
   };
   contactVisible.value = true;
 }
 
 async function submitContact(): Promise<void> {
   if (!contactTarget.value) return;
+  if (!contactForm.value.teacher.trim()) {
+    ElMessage.warning("请确认本次实际电访的老师姓名");
+    return;
+  }
+  if (submitting.value) return; // 防连点
+  submitting.value = true;
   try {
     await post(`/sickness/${contactTarget.value.id}/contact`, contactForm.value);
     ElMessage.success("联系记录已保存");
@@ -193,6 +208,8 @@ async function submitContact(): Promise<void> {
     await load();
   } catch (e) {
     ElMessage.error((e as Error).message);
+  } finally {
+    submitting.value = false;
   }
 }
 

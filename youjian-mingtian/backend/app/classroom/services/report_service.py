@@ -196,8 +196,10 @@ def report_11(db: Session, month: str | None = None,
         fd = date(y, m, 1)
         td = date(y + (m == 12), (m % 12) + 1, 1) - __import__("datetime").timedelta(days=1)
     data = sickness_service.list_view(db, fd, td)
+    # 11 号表不列已更正（改为事假等）的行：保留在病缺模块中可回看
+    rows = [r for r in data["rows"] if r["status"] != "corrected"]
     return {"code": "11", "from": cal.fmt_date(fd), "to": cal.fmt_date(td),
-            "rows": data["rows"], "stats": data["stats"]}
+            "rows": rows, "stats": data["stats"]}
 
 
 def build_report(db: Session, code: str, month: str,

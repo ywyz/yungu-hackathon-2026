@@ -1,0 +1,23 @@
+﻿{
+    "pending_children":  [
+                             "K01",
+                             "K02",
+                             "K03"
+                         ],
+    "rows":  [
+                 {
+                     "date":  "2026-09-23",
+                     "event_id":  3,
+                     "status":  "returned",
+                     "contact_count":  1,
+                     "connected":  true
+                 },
+                 {
+                     "date":  "2026-09-24",
+                     "event_id":  4,
+                     "status":  "tracking",
+                     "contact_count":  0,
+                     "connected":  false
+                 }
+             ]
+}

@@ -31,7 +31,7 @@ class SicknessFollowup(Base):
 
 
 class ContactLog(Base):
-    """家长联系经过（同日多次联系保留全部记录）。"""
+    """家长联系经过（同日多次联系保留全部记录；同一提交标识防重）。"""
 
     __tablename__ = "contact_logs"
 
@@ -46,3 +46,5 @@ class ContactLog(Base):
     medical_status: Mapped[str] = mapped_column(String(20), default="")
     next_reminder: Mapped[date | None] = mapped_column(Date, nullable=True)
     note: Mapped[str] = mapped_column(String(300), default="")
+    # 客户端一次提交的唯一标识：防连点重复
+    submission_id: Mapped[str] = mapped_column(String(64), default="")

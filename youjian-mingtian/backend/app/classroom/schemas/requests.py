@@ -59,6 +59,8 @@ class ContactIn(BaseModel):
     condition: str = ""
     next_reminder: str = ""
     note: str = ""
+    # 客户端一次提交的唯一标识（防连点重复）
+    submission_id: str = ""
 
 
 class AssessIn(BaseModel):

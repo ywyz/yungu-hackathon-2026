@@ -26,6 +26,22 @@ def followup_on(db: Session, child_id: int, d: date) -> SicknessFollowup | None:
     )
 
 
+def followups_for_child(db: Session, child_id: int) -> list[SicknessFollowup]:
+    return list(db.scalars(
+        select(SicknessFollowup)
+        .where(SicknessFollowup.child_id == child_id)
+        .order_by(SicknessFollowup.date)
+    ))
+
+
+def contact_by_submission(db: Session, followup_id: int, submission_id: str) -> ContactLog | None:
+    return db.scalar(
+        select(ContactLog).where(
+            ContactLog.followup_id == followup_id, ContactLog.submission_id == submission_id
+        )
+    )
+
+
 def contacts_for(db: Session, followup_id: int) -> list[ContactLog]:
     return list(db.scalars(
         select(ContactLog).where(ContactLog.followup_id == followup_id).order_by(ContactLog.id)

@@ -3,19 +3,40 @@ from __future__ import annotations
 
 from datetime import date
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
 from app.classroom.models import ContactLog, SicknessFollowup
-from app.classroom.rules.calendar_rules import adjacent_workday, fmt_date
+from app.classroom.rules import calendar_rules as cal
+from app.classroom.rules.calendar_rules import fmt_date
 from app.classroom.services.errors import BizError
+
+
+def _returns_after(db: Session, child_id: int, d: date, workdays: list[date]) -> bool:
+    """d 日的病缺之后是否已有实际出勤（返园界限）。"""
+    rec = repo.basic.record_for(db, child_id, d)
+    if rec is None:
+        return False
+    if rec.am_status in cal.ABSENT_STATUSES and rec.pm_status == cal.PRESENT:
+        # 上午病缺、下午已出勤 → 当日返园
+        return True
+    if rec.pm_status in cal.ABSENT_STATUSES:
+        nxt = cal.adjacent_workday(workdays, d, 1)
+        if nxt is not None:
+            nrec = repo.basic.record_for(db, child_id, nxt)
+            if nrec is not None and nrec.am_status == cal.PRESENT:
+                # 下午/全天病缺，下一工作日已出勤
+                return True
+    return False
 
 
 def ensure_followups(db: Session, child_id: int, dates: list[date], segment_code: str = "",
                      reason: str = "") -> list[SicknessFollowup]:
     """为病缺日期逐日生成登记行（同一幼儿同一天只有一行）。
 
-    连续工作日病缺归为同一事件 event_id；休息日不中断事件；跨月保持连续。
+    按园历与实际返园界限归并事件：连续工作日病缺（正序、倒序或中间补录）
+    归为同一事件 event_id；休息日不中断；跨月保持连续；出现返园界限则新起一段。
     """
     workdays = repo.basic.all_workdays(db)
     result = []
@@ -26,14 +47,27 @@ def ensure_followups(db: Session, child_id: int, dates: list[date], segment_code
                 existing.segment_code = segment_code
             result.append(existing)
             continue
-        prev = repo.sickness.followup_on(db, child_id, adjacent_workday(workdays, d, -1)) \
-            if adjacent_workday(workdays, d, -1) is not None else None
-        if prev is not None:
-            event_id = prev.event_id
+        prev_wd = cal.adjacent_workday(workdays, d, -1)
+        next_wd = cal.adjacent_workday(workdays, d, 1)
+        prev_fu = repo.sickness.followup_on(db, child_id, prev_wd) if prev_wd else None
+        next_fu = repo.sickness.followup_on(db, child_id, next_wd) if next_wd else None
+        # 返园界限：前一日病缺后已出勤、或本日病缺后已出勤 → 不与相邻日期归并
+        prev_ok = prev_fu is not None and not _returns_after(db, child_id, prev_wd, workdays)
+        next_ok = next_fu is not None and not _returns_after(db, child_id, d, workdays)
+        if prev_ok and next_ok and prev_fu.event_id != next_fu.event_id:
+            # 中间补录桥接两段：合并为前一事件
+            for r in db.scalars(select(SicknessFollowup)
+                                .where(SicknessFollowup.event_id == next_fu.event_id)):
+                r.event_id = prev_fu.event_id
+            inherit = prev_fu.event_id
+        elif prev_ok:
+            inherit = prev_fu.event_id
+        elif next_ok:
+            inherit = next_fu.event_id
         else:
-            event_id = _next_event_id(db)
+            inherit = _next_event_id(db)
         row = SicknessFollowup(
-            child_id=child_id, date=d, event_id=event_id,
+            child_id=child_id, date=d, event_id=inherit,
             reason=reason or "", segment_code=segment_code,
         )
         db.add(row)
@@ -42,8 +76,31 @@ def ensure_followups(db: Session, child_id: int, dates: list[date], segment_code
     return result
 
 
+def refresh_return_status(db: Session, child_id: int) -> None:
+    """按实际考勤刷新返园状态：病缺之后出现出勤 → 事件相应行结束跟进。"""
+    workdays = repo.basic.all_workdays(db)
+    fus = repo.sickness.followups_for_child(db, child_id)
+    if not fus:
+        return
+    returned_dates: set[date] = set()
+    for fu in fus:
+        if fu.status != "tracking":
+            continue
+        if _returns_after(db, child_id, fu.date, workdays):
+            # 该日及其之前的同事件行均为已返园
+            returned_dates.add(fu.date)
+            for earlier in fus:
+                if earlier.event_id == fu.event_id and earlier.date <= fu.date:
+                    returned_dates.add(earlier.date)
+    for fu in fus:
+        if fu.status == "tracking" and fu.date in returned_dates:
+            fu.status = "returned"
+    if returned_dates:
+        db.flush()
+
+
 def _next_event_id(db: Session) -> int:
-    from sqlalchemy import func, select
+    from sqlalchemy import func
     return (db.scalar(select(func.max(SicknessFollowup.event_id))) or 0) + 1
 
 
@@ -71,17 +128,11 @@ def list_view(db: Session, from_d: date | None = None, to_d: date | None = None,
             connected_events.add(row.event_id)
 
     result_rows = []
-    half_sessions = 0
     for row in rows:
         child = child_by_id.get(row.child_id)
         seg = repo.leaves.get_segment_by_code(db, row.segment_code) if row.segment_code else None
-        if seg is None:
-            half_sessions += 1  # 无段信息按一个时段计
-        elif seg.scope == "full":
-            half_sessions += 2
-        else:
-            half_sessions += 1
         contacts = repo.sickness.contacts_for(db, row.id)
+        rec = repo.basic.record_for(db, row.child_id, row.date)
         result_rows.append({
             "id": row.id,
             "date": fmt_date(row.date),
@@ -103,18 +154,37 @@ def list_view(db: Session, from_d: date | None = None, to_d: date | None = None,
             "contact_count": len(contacts),
             "last_outcome": contacts[-1].outcome if contacts else "",
             "connected": row.event_id in connected_events,
+            # 按核实后的实际病缺半天（来自考勤，非申请计划）
+            "am_sick": bool(rec and rec.am_status == "sick"),
+            "pm_sick": bool(rec and rec.pm_status == "sick"),
         })
 
+    # 更正（如改为事假）的行保留展示与联系历史，但不计入正式跟进统计
+    valid_rows = [r for r in result_rows if r["status"] != "corrected"]
+
+    def _sessions(r) -> int:
+        if r["am_sick"] and r["pm_sick"]:
+            return 2
+        if r["am_sick"] or r["pm_sick"]:
+            return 1
+        # 考勤缺失（如周末补登或未确认）退回按段口径
+        return 2 if (seg_scope_full(r)) else 1
+
+    def seg_scope_full(r) -> bool:
+        seg = repo.leaves.get_segment_by_code(db, r["segment_code"]) if r["segment_code"] else None
+        return bool(seg and seg.scope == "full")
+
+    half_sessions = sum(_sessions(r) for r in valid_rows)
     pending_children = pending_contact_children(db)
-    tracking_children = {r["child_code"] for r in result_rows if r["status"] == "tracking"}
+    tracking_children = {r["child_code"] for r in valid_rows if r["status"] == "tracking"}
 
     return {
         "from": fmt_date(from_d),
         "to": fmt_date(to_d),
         "rows": result_rows,
         "stats": {
-            "children": len({r["child_id"] for r in result_rows}),
-            "person_days": len(result_rows),
+            "children": len({r["child_id"] for r in valid_rows}),
+            "person_days": len(valid_rows),
             "half_sessions": half_sessions,
             "pending_contact_count": len(pending_children),
             "pending_contact_children": pending_children,
@@ -131,6 +201,15 @@ def add_contact(db: Session, followup_id: int, payload: dict, operator: str) -> 
     if outcome not in ("connected", "not_connected"):
         raise BizError("联系结果必须为已接通或未接通")
 
+    teacher = (payload.get("teacher") or operator or "").strip()
+    if not teacher:
+        raise BizError("请确认本次实际电访的老师姓名")
+
+    # 同一次提交（防连点）不重复记录；真正再次联系用新标识
+    submission_id = (payload.get("submission_id") or "").strip()
+    if submission_id and repo.sickness.contact_by_submission(db, followup_id, submission_id) is not None:
+        return {"ok": True, "followup_id": followup_id, "deduplicated": True}
+
     parent_name = (payload.get("parent_name") or "").strip()
     medical = payload.get("medical_status") or ""
     condition = (payload.get("condition") or "").strip()
@@ -138,28 +217,31 @@ def add_contact(db: Session, followup_id: int, payload: dict, operator: str) -> 
     if outcome == "not_connected" and (parent_name or medical or condition):
         raise BizError("未接通时不能填写家长姓名、就医情况或目前状况，也不能虚构反馈")
 
+    note = (payload.get("note") or "").strip()
     next_reminder = payload.get("next_reminder") or None
     log = ContactLog(
         followup_id=followup_id,
-        teacher=payload.get("teacher") or operator,
+        teacher=teacher,
         outcome=outcome,
         parent_name=parent_name,
         feedback=condition,
         medical_status=medical,
         next_reminder=date.fromisoformat(next_reminder) if next_reminder else None,
-        note=payload.get("note") or "",
+        note=note,
+        submission_id=submission_id,
     )
     db.add(log)
 
     if outcome == "connected":
-        # 同日多次联系取最后一次有效反馈；未接通不清除已确认信息
-        if parent_name:
-            row.parent_name = parent_name
-        if medical in ("yes", "no"):
-            row.medical_status = medical
-        if condition:
-            row.current_condition = condition
-        row.caller_teacher = log.teacher
+        # 接听人、老师、就医与状况从本次有效反馈一起取，不拼接不同通话
+        row.parent_name = parent_name
+        row.medical_status = medical if medical in ("yes", "no") else "unknown"
+        row.current_condition = condition
+        row.caller_teacher = teacher
+    else:
+        # 未接通：G/H/I 不动（不清空已核反馈），J 记录老师、K 记录备注
+        row.caller_teacher = teacher
+        row.remark = note or "未接通，稍后重拨"
 
     db.flush()
     return {"ok": True, "followup_id": followup_id}

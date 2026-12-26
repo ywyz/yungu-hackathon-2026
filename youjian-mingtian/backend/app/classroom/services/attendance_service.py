@@ -98,9 +98,32 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
     leave_type = payload.get("leave_type")
     if leave_type not in ("sick", "personal", "other"):
         raise BizError("缺勤类型不合法，待确认请使用「确认其余幼儿出勤」")
+    reason = payload.get("reason", "")
+
+    if leave_type == "sick":
+        actives_on_day = [s for s in repo.leaves.active_segments(db, child.id)
+                          if s.start_date <= d <= s.end_date]
+        if not actives_on_day:
+            # 无申请依据：仅登记实际病缺半天（另一半天保持待确认），不生成请假条
+            rec = repo.basic.record_for(db, child.id, d)
+            am, pm = (rec.am_status, rec.pm_status) if rec else (None, None)
+            if scope == "full":
+                am, pm = "sick", "sick"
+            elif scope == "am":
+                am = "sick"
+                pm = pm if pm is not None else "pending"
+            else:
+                pm = "sick"
+                am = am if am is not None else "pending"
+            leave_service._set_attendance(db, child.id, d, am, pm, operator, "病缺登记（无申请依据）")
+            if d <= leave_service._focus_date(db):
+                sickness_service.ensure_followups(db, child.id, [d], "", reason)
+            db.flush()
+            return {"segment_code": "", "day": day_view(db, d)}
+
     seg = leave_service.upsert_leave(
         db, child, d, d, scope, leave_type,
-        payload.get("reason", ""), payload.get("receiver", ""), operator,
+        reason, payload.get("receiver", ""), operator,
     )
     db.flush()
     return {"segment_code": seg.code, "day": day_view(db, d)}
@@ -122,6 +145,14 @@ def confirm_rest(db: Session, d: date, operator: str) -> dict:
         am, pm = _plan_statuses([s for s in segments if s.child_id == c.id], d)
         planned[c.id] = (am, pm)
         db.add(AttendanceRecord(child_id=c.id, date=d, am_status=am, pm_status=pm))
+    # 已登记例外的幼儿：其余待确认半天按出勤确认
+    for rec in recs.values():
+        if rec.child_id not in {c.id for c in children}:
+            continue
+        if rec.am_status in (None, "pending"):
+            rec.am_status = "present"
+        if rec.pm_status in (None, "pending"):
+            rec.pm_status = "present"
     db.add(DayConfirmation(date=d, confirmed_at=datetime.now(), confirmed_by=operator))
     db.flush()
     # 确认到实际病缺（含按计划落地的整天/半天病假）后生成逐日跟进
@@ -132,6 +163,10 @@ def confirm_rest(db: Session, d: date, operator: str) -> dict:
             sickness_service.ensure_followups(
                 db, c_id, [d], covering.code if covering else "",
                 covering.reason if covering else "")
+    # 实际返园自动结束病缺跟进
+    for c_id in list(planned) + [r.child_id for r in recs.values()]:
+        sickness_service.refresh_return_status(db, c_id)
+    db.flush()
     return {"day": day_view(db, d), "already_confirmed": False}
 
 

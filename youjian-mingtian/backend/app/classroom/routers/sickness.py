@@ -26,8 +26,8 @@ def list_sickness(month: str | None = None, date_from: str | None = None,
 
 @router.post("/{followup_id}/contact")
 def add_contact(followup_id: int, payload: ContactIn, db: Session = Depends(get_db)):
-    return sickness_service.add_contact(db, followup_id, payload.model_dump(),
-                                        payload.teacher or "林老师")
+    # 电访人必须由老师在每次联系时确认，不再默认填班主任
+    return sickness_service.add_contact(db, followup_id, payload.model_dump(), "")
 
 
 @router.get("/{followup_id}/contacts")
