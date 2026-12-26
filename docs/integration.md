@@ -1,6 +1,19 @@
 # 赛后接入 kindergarten-manager-next
 
-[项目首页](../README.md)　[业务口径](workbench.md)　[模板核对](templates.md)
+[项目首页](../README.md)　[指定技术栈](tech-stack.md)　[业务口径](workbench.md)　[模板核对](templates.md)
+
+## 赛后哪些东西可以带回来
+
+班务作为原教师工作台里的独立模块接入。现场按[同一套技术栈](tech-stack.md)交付，优先复用 Vue 组件、接口类型、Python 规则和虚构回归用例。按目标分支复核以下接入点。
+
+| 现场工程 | 接入时的处理 |
+| --- | --- |
+| Vue 3、TypeScript 和 Element Plus 班务页面 | 对照[教师端入口](https://github.com/ywyz/kindergarten-manager-next/blob/b512c48c29862e89d3bae6ebd0745323f153b0d4/frontend/src/d1/main.ts)和[请求客户端](https://github.com/ywyz/kindergarten-manager-next/blob/b512c48c29862e89d3bae6ebd0745323f153b0d4/frontend/src/d1/client.ts)，接入现有主题、工作台和会话。移除演示启动页、重置入口和内存数据源。 |
+| Python 规则与 FastAPI 接口 | 在[本机应用](https://github.com/ywyz/kindergarten-manager-next/blob/b512c48c29862e89d3bae6ebd0745323f153b0d4/backend/app/local/app.py)中接入班务路由，复用当前档案和授权班级。移除独立启动服务。若现场只做了静态版，先以虚构用例实现并验证 Python 规则，移除临时前端算法。 |
+| SQLAlchemy 2、SQLite 与演示迁移 | 对照[本地 Alembic 配置](https://github.com/ywyz/kindergarten-manager-next/blob/b512c48c29862e89d3bae6ebd0745323f153b0d4/backend/alembic-local.ini)，从目标分支当前迁移版本新增正式迁移。用空库和获准的隔离副本分别验证初始化与升级。演示库、演示迁移和测试数据均不并入。 |
+| 录入与更正样例 | 同一份虚构输入分别核对规则函数、接口响应和页面。确认后伙食费 160 元，丁续假后 170 元，晚托仍为 105.26 元。单独更正晚托后才变为 110.53 元。 |
+
+原系统已规划 Windows 与 Web 共用教师页面和 Python 规则。班务先验证桌面本地路径。园所在线服务的 MySQL 8.4、共享权限和同步冲突另验，不能从本机演示推定已经支持多人协作。
 
 ## 可以直接借鉴的现有能力
 
@@ -47,7 +60,7 @@
 
 ## 先验证再合入
 
-1. **黑客松**只用虚构数据定义字段含义、状态和核对样例。页面可以替换，保留容易错算的测试案例和教师确认的处理规则。
+1. **黑客松**只用虚构数据。保存可构建工程、样例、启动说明和实测范围，明确哪些操作由后端计算，哪些仅为静态演示。
 2. **建立班务入口**。在原项目现有结构中增加独立模块，读取档案、学期、班级与日历。在副本上验证版本迁移、备份恢复和旧功能可继续使用。演示数据不迁入。
 3. **先上名册和考勤**。核对同名、转班、离园、重复导入和病缺跨月。历史关联由教师确认。再加入请假条和三类费用，按[确认的常规口径](refunds.md)分别验算。
 4. **最后打通套表**。先用虚构样例，再由获准人员在受控环境抽核。旧版导出和已办理记录不可被新计算覆盖。并发修改时显示版本差异，重复提交不得生成重复业务行。
