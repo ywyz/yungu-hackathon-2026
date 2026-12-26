@@ -133,8 +133,10 @@ export async function carePrintJob(month: string): Promise<PrintJob> {
 
 export async function mealPrintJob(month: string): Promise<PrintJob> {
   const data = await get<RefundData>(`/refunds?month=${month}`);
+  // 按幼儿和月份汇总；段编号合并展示（可核对原始段）
   const rows: Record<string, string | number>[] = data.meal.rows.map((r: MealRow) => ({
-    child_code: r.child_code, child_name: r.child_name, segment_code: r.segment_code,
+    child_code: r.child_code, child_name: r.child_name,
+    segments: r.segments.map((s) => s.segment_code).join("、"),
     dates: r.dates.join("、"), days: r.days,
     rate: `￥${fmtCents(r.rate_cents)}`, amount: `￥${fmtCents(r.amount_cents)}`,
   }));
@@ -142,8 +144,8 @@ export async function mealPrintJob(month: string): Promise<PrintJob> {
     kind: "table",
     title: `08 伙食费退费（${month}）`,
     columns: cols([
-      ["child_code", "编号"], ["child_name", "姓名"], ["segment_code", "请假段"],
-      ["dates", "核定请假日期（扣除首日）"], ["days", "天数"], ["rate", "日单价"], ["amount", "金额"],
+      ["child_code", "编号"], ["child_name", "姓名"], ["segments", "请假段"],
+      ["dates", "核定请假日期（按段扣除首日）"], ["days", "天数"], ["rate", "日单价"], ["amount", "金额"],
     ]),
     rows,
     total: { days: data.meal.total_days, amount: `￥${fmtCents(data.meal.total_cents)}` },
@@ -157,30 +159,37 @@ export async function mealPrintJob(month: string): Promise<PrintJob> {
 
 export async function afterschoolPrintJob(month: string): Promise<PrintJob> {
   const data = await get<RefundData>(`/refunds?month=${month}`);
+  // 清单仅列已报名已缴费者；核验为各自的中行核验状态
   const rows: Record<string, string | number>[] = data.afterschool.rows.map((r) => ({
     child_code: r.child_code, child_name: r.child_name,
-    enrolled: r.enrolled ? (r.paid ? "已报名已缴费" : "已报名未缴费") : "未参加晚托",
     status: r.status === "assessed" ? `已核定 ${r.count ?? 0} 次`
-      : r.status === "zero_confirmed" ? "已确认零次"
-        : r.status === "paid_unassessed" ? "已缴费未核定"
-          : r.status === "enrolled_unpaid" ? "已报名未缴费" : "未参加晚托",
+      : r.status === "zero_confirmed" ? "已确认零次" : "已缴费未核定",
     count: r.count ?? "—",
+    workdays: data.config.workdays,
+    account: r.account_label,
     amount: r.amount_cents === null ? "—" : `￥${fmtCents(r.amount_cents)}`,
   }));
+  const notes: string[] = [data.class_name, `月费 ￥${fmtCents(data.config.afterschool_fee_cents)} · 当月工作日 ${data.config.workdays} 天`];
+  if (data.afterschool.cannot_compute) notes.push("当月工作日数为 0，不能计算确定总额");
+  if (data.afterschool.calendar_conflict) {
+    notes.push(`园历 ${data.afterschool.calendar_conflict.calendar} 天与配置 ${data.afterschool.calendar_conflict.config} 天不符，合计待核`);
+  }
+  if (data.afterschool.account_pending) notes.push("收款资料待核，金额保留，暂不能完整出表");
+  if (data.afterschool.assessment_conflicts.length) {
+    notes.push(`核定次数超工作日：${data.afterschool.assessment_conflicts.map((c) => `${c.child_code} ${c.count}次`).join("、")}（需复核）`);
+  }
+  if (!notes.some((n) => n.includes("待核") || n.includes("不能"))) notes.push(data.attendance_pending ? "考勤未确认，金额为试算" : "虚构演示数据");
   return {
     kind: "table",
     title: `09 延时服务费退费（${month}）`,
     columns: cols([
-      ["child_code", "编号"], ["child_name", "姓名"], ["enrolled", "报名缴费状态"],
-      ["status", "核定状态"], ["count", "核定次数"], ["amount", `退费金额（￥${fmtCents(data.config.afterschool_fee_cents)} × 次数 ÷ ${data.config.workdays} 个工作日）`],
+      ["child_code", "编号"], ["child_name", "姓名"],
+      ["status", "核定状态"], ["count", "核定次数"], ["workdays", "当月工作日"],
+      ["account", "中行核验状态"], ["amount", `退费金额（￥${fmtCents(data.config.afterschool_fee_cents)} × 次数 ÷ ${data.config.workdays} 个工作日）`],
     ]),
     rows,
     total: { amount: `￥${fmtCents(data.afterschool.total_cents)}` },
-    meta: [
-      data.class_name,
-      `月费 ￥${fmtCents(data.config.afterschool_fee_cents)} · 当月工作日 ${data.config.workdays} 天`,
-      data.attendance_pending ? "考勤未确认，金额为试算" : "虚构演示数据",
-    ],
+    meta: notes,
   };
 }
 

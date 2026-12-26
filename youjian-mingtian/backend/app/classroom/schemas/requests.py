@@ -34,6 +34,16 @@ class ExtendIn(BaseModel):
     operator: str = ""
 
 
+class CorrectIn(BaseModel):
+    # change_type 改假别 / early_return 提前返园 / restore_days 恢复出勤 / revoke 撤销
+    action: Literal["change_type", "early_return", "restore_days", "revoke"]
+    leave_type: Literal["sick", "personal", "other"] | None = None
+    date: str = ""
+    dates: list[str] = []
+    reason: str = ""
+    operator: str = ""
+
+
 class PrintConfirmIn(BaseModel):
     pages: int = Field(default=1, ge=1)
     result: Literal["success", "failed"] = "success"

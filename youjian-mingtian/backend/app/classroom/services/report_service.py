@@ -87,7 +87,25 @@ def report_06(db: Session, month: str) -> dict:
         "config": data["config"],
         "tier_conflict": data["tier_conflict"],
         "tier_conflicts": data["tier_conflicts"],
+        # 草稿未确认标识与暂停定案：待核试算不输出为完整定案
+        "attendance_pending": data["attendance_pending"],
+        "pending_dates": data["pending_dates"],
+        "hold": data["hold"],
     }
+
+
+def _attendance_pending(db: Session, month: str) -> bool:
+    y, m = (int(x) for x in month.split("-"))
+    workdays = repo.basic.month_workdays(db, y, m)
+    confirmed = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
+    return any(d not in confirmed for d in workdays)
+
+
+def _pending_dates(db: Session, month: str) -> list[str]:
+    y, m = (int(x) for x in month.split("-"))
+    workdays = repo.basic.month_workdays(db, y, m)
+    confirmed = {dc.date for dc in repo.basic.confirmations_for_month(db, y, m)}
+    return [cal.fmt_date(d) for d in workdays if d not in confirmed]
 
 
 def report_07(db: Session, month: str) -> dict:
@@ -122,6 +140,8 @@ def report_07(db: Session, month: str) -> dict:
         "month": month,
         "rows": rows,
         "total_count": sum(r["count"] for r in rows),
+        "attendance_pending": _attendance_pending(db, month),
+        "pending_dates": _pending_dates(db, month),
     }
 
 
@@ -135,6 +155,8 @@ def report_08(db: Session, month: str) -> dict:
         "total_days": data["meal"]["total_days"],
         "total_cents": data["meal"]["total_cents"],
         "rate_cents": data["config"]["meal_rate_cents"],
+        "attendance_pending": data["attendance_pending"],
+        "pending_dates": data["pending_dates"],
     }
 
 
@@ -148,6 +170,15 @@ def report_09(db: Session, month: str) -> dict:
         "rows": data["afterschool"]["rows"],
         "total_cents": data["afterschool"]["total_cents"],
         "config": data["config"],
+        # 09 与 06/08 共用状态字段，但核验使用各自的中行核验状态
+        "attendance_pending": data["attendance_pending"],
+        "cannot_compute": data["afterschool"]["cannot_compute"],
+        "calendar_mismatch": data["calendar_mismatch"],
+        "calendar_conflict": data["calendar_conflict"],
+        "total_pending": data["afterschool"]["total_pending"],
+        "account_pending": data["afterschool"]["account_pending"],
+        "finalizable": data["afterschool"]["finalizable"],
+        "assessment_conflicts": data["afterschool"]["assessment_conflicts"],
     }
 
 

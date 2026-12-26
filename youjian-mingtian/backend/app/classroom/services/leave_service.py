@@ -40,10 +40,11 @@ def _snapshot_amounts(db: Session, months: set[str]) -> dict[str, dict]:
     return {m: refund_service.child_amounts(db, m) for m in sorted(months)}
 
 
-def _log_month_diffs(db: Session, before_by_month: dict, reason: str, detail: str) -> None:
+def _log_month_diffs(db: Session, before_by_month: dict, reason: str, detail: str,
+                     operator: str = "") -> None:
     for m, before in before_by_month.items():
         after = refund_service.child_amounts(db, m)
-        refund_service.log_refund_diffs(db, m, before, after, reason, detail)
+        refund_service.log_refund_diffs(db, m, before, after, reason, detail, operator)
 
 
 def _sync_attendance(db: Session, child_id: int, days: list[date], scope: str, leave_type: str,
@@ -207,7 +208,7 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
             sickness_service.ensure_followups(db, child.id, sick_days, target.code, reason)
 
     # 退费更正流水：按各自月份比较，重复提交零新增
-    _log_month_diffs(db, before_amounts, "请假登记/续假调整", f"请假段 {target.code}")
+    _log_month_diffs(db, before_amounts, "请假登记/续假调整", f"请假段 {target.code}", operator)
     return target
 
 
@@ -245,7 +246,7 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
             target.updated_at = datetime.now()
             _audit(db, "leave", target.code, "补充原因",
                    {"reason": reason}, {"reason": reason, "operator": operator}, operator)
-            _log_month_diffs(db, before_amounts, "请假登记调整", f"请假段 {target.code}")
+            _log_month_diffs(db, before_amounts, "请假登记调整", f"请假段 {target.code}", operator)
         return target
 
     # 另一半天同类：不能拼成全天，需教师核实整日事实
@@ -270,7 +271,7 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
     if leave_type == "sick" and d <= _focus_date(db):
         sickness_service.ensure_followups(db, child.id, [d], target.code, reason)
 
-    _log_month_diffs(db, before_amounts, "半天请假登记", f"请假段 {target.code}")
+    _log_month_diffs(db, before_amounts, "半天请假登记", f"请假段 {target.code}", operator)
     return target
 
 
@@ -362,7 +363,7 @@ def _correct_change_type(db: Session, seg: LeaveSegment, payload: dict, reason: 
     _audit(db, "leave", seg.code, "更正:改假别", audit_before,
            {"type": new_type, "start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
             "scope": seg.scope, "reason": reason, "operator": operator}, operator)
-    _log_month_diffs(db, before_amounts, "更正:改假别", f"请假段 {seg.code}")
+    _log_month_diffs(db, before_amounts, "更正:改假别", f"请假段 {seg.code}", operator)
     return {"ok": True, "changed": True, "code": seg.code, "content_version": seg.content_version}
 
 
@@ -446,7 +447,7 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
     _audit(db, "leave", seg.code, action_label, audit_before,
            {"start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
             "active": seg.active, "reason": reason, "operator": operator}, operator)
-    _log_month_diffs(db, before_amounts, action_label, f"请假段 {seg.code}")
+    _log_month_diffs(db, before_amounts, action_label, f"请假段 {seg.code}", operator)
     return {"ok": True, "changed": True, "code": seg.code, "active": seg.active,
             "start_date": cal.fmt_date(seg.start_date), "end_date": cal.fmt_date(seg.end_date),
             "new_segments": new_codes}

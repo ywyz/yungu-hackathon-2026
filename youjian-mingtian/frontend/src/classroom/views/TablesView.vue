@@ -42,27 +42,37 @@
         </el-table>
 
         <!-- 06 保教费 -->
-        <el-table v-else-if="current.code === '06'" :data="careRows" size="small" border>
-          <el-table-column prop="child_code" label="编号" width="60" />
-          <el-table-column prop="child_name" label="姓名" width="90" />
-          <el-table-column label="整天不在园工作日" min-width="240">
-            <template #default="{ row }">{{ row.absent_dates.join("、") || "无" }}</template>
-          </el-table-column>
-          <el-table-column prop="days" label="天数" width="60" />
-          <el-table-column label="执行档位" width="150">
-            <template #default="{ row }">
-              <span v-if="!row.matched">不足 {{ careTiers[0]?.min_days ?? 10 }} 天 · 不退</span>
-              <span v-else-if="row.min_days === careWorkdays">全月 · 100%</span>
-              <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="`退费金额（基数 ￥${fmtCents(careBase)}）`" width="150">
-            <template #default="{ row }">￥{{ fmtCents(row.amount_cents) }}</template>
-          </el-table-column>
-        </el-table>
+        <div v-else-if="current.code === '06'">
+          <el-alert v-if="refundMeta?.tier_conflict" type="error" :closable="false" style="margin-bottom: 10px;"
+            title="财务表与通用试算存在冲突，暂停定案，金额待核，不允许据此确定最终退费" />
+          <el-alert v-if="refundMeta?.attendance_pending" type="warning" :closable="false" style="margin-bottom: 10px;"
+            :title="`考勤未确认（${refundMeta?.pending_dates.join('、')}），本表金额为试算`" />
+          <el-table :data="careRows" size="small" border>
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column label="整天不在园工作日" min-width="240">
+              <template #default="{ row }">{{ row.absent_dates.join("、") || "无" }}</template>
+            </el-table-column>
+            <el-table-column prop="days" label="天数" width="60" />
+            <el-table-column label="执行档位" width="150">
+              <template #default="{ row }">
+                <span v-if="!row.matched">不足 {{ careTiers[0]?.min_days ?? 10 }} 天 · 不退</span>
+                <span v-else-if="row.min_days === careWorkdays">全月 · 100%</span>
+                <span v-else>满 {{ row.min_days }} 天 · {{ Math.round(row.ratio * 100) }}%</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="`退费金额（基数 ￥${fmtCents(careBase)}）`" width="150">
+              <template #default="{ row }">￥{{ fmtCents(row.amount_cents) }}</template>
+            </el-table-column>
+          </el-table>
+          <p class="muted" style="margin-top: 8px;">财务版本：{{ refundMeta?.config.rule_version }}</p>
+        </div>
 
         <!-- 07 月度请假统计 -->
-        <el-table v-else-if="current.code === '07'" :data="stat07Rows" size="small" border>
+        <div v-else-if="current.code === '07'">
+          <el-alert v-if="stat07Pending" type="warning" :closable="false" style="margin-bottom: 10px;"
+            title="考勤未确认，本表为试算统计" />
+          <el-table :data="stat07Rows" size="small" border>
           <el-table-column prop="class_name" label="班级" width="90" />
           <el-table-column prop="teacher_name" label="班主任" width="80" />
           <el-table-column prop="child_name" label="请假学生" width="90" />
@@ -71,38 +81,68 @@
             <template #default="{ row }">{{ row.dates.join("、") }}</template>
           </el-table-column>
           <el-table-column prop="receipt_date" label="收条时间" width="110" />
-        </el-table>
+          </el-table>
+        </div>
 
-        <!-- 08 伙食费 -->
-        <el-table v-else-if="current.code === '08'" :data="mealRows" size="small" border>
-          <el-table-column prop="child_code" label="编号" width="60" />
-          <el-table-column prop="child_name" label="姓名" width="90" />
-          <el-table-column prop="segment_code" label="请假段" width="90" />
-          <el-table-column label="核定请假日期" min-width="280">
-            <template #default="{ row }">{{ row.dates.join("、") }}</template>
-          </el-table-column>
-          <el-table-column prop="days" label="天数" width="60" />
-          <el-table-column label="金额" width="100">
-            <template #default="{ row }">￥{{ fmtCents(row.amount_cents) }}</template>
-          </el-table-column>
-        </el-table>
+        <!-- 08 伙食费：按幼儿汇总，可展开各段 -->
+        <div v-else-if="current.code === '08'">
+          <el-alert v-if="refundMeta?.attendance_pending" type="warning" :closable="false" style="margin-bottom: 10px;"
+            :title="`考勤未确认（${refundMeta?.pending_dates.join('、')}），本表金额为试算`" />
+          <el-table :data="mealRows" size="small" border>
+            <el-table-column type="expand">
+              <template #default="{ row }">
+                <div style="padding: 6px 24px;">
+                  <el-table :data="row.segments" size="small" border>
+                    <el-table-column prop="segment_code" label="请假段" width="100" />
+                    <el-table-column label="核定请假日期（按段扣除首日）" min-width="240">
+                      <template #default="{ row: seg }">{{ seg.dates.join("、") }}</template>
+                    </el-table-column>
+                    <el-table-column prop="days" label="天数" width="60" />
+                    <el-table-column label="金额" width="100">
+                      <template #default="{ row: seg }">￥{{ fmtCents(seg.amount_cents) }}</template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column label="请假段" width="140">
+              <template #default="{ row }">{{ row.segments.map((s: { segment_code: string }) => s.segment_code).join("、") }}</template>
+            </el-table-column>
+            <el-table-column label="核定请假日期" min-width="260">
+              <template #default="{ row }">{{ row.dates.join("、") }}</template>
+            </el-table-column>
+            <el-table-column prop="days" label="天数" width="60" />
+            <el-table-column label="金额" width="100">
+              <template #default="{ row }">￥{{ fmtCents(row.amount_cents) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
 
-        <!-- 09 晚托 -->
-        <el-table v-else-if="current.code === '09'" :data="afterschoolRows" size="small" border>
-          <el-table-column prop="child_code" label="编号" width="60" />
-          <el-table-column prop="child_name" label="姓名" width="90" />
-          <el-table-column label="报名缴费状态" width="110">
-            <template #default="{ row }">
-              {{ row.enrolled ? (row.paid ? "已报名已缴费" : "已报名未缴费") : "未参加晚托" }}
-            </template>
-          </el-table-column>
-          <el-table-column label="核定状态" width="120">
-            <template #default="{ row }">{{ statusLabel(row.status, row.count) }}</template>
-          </el-table-column>
-          <el-table-column label="退费金额" min-width="200">
-            <template #default="{ row }">{{ row.amount_cents === null ? "—" : "￥" + fmtCents(row.amount_cents) }}</template>
-          </el-table-column>
-        </el-table>
+        <!-- 09 晚托：仅列符合条件者，独立中行核验状态 -->
+        <div v-else-if="current.code === '09'">
+          <el-alert v-if="refundMeta?.afterschool?.cannot_compute" type="error" :closable="false"
+            title="当月工作日数为 0，晚托退费不能计算" />
+          <el-alert v-if="refundMeta?.afterschool?.calendar_conflict" type="error" :closable="false"
+            :title="`园历 ${refundMeta?.afterschool.calendar_conflict.calendar} 个工作日与配置 ${refundMeta?.afterschool.calendar_conflict.config} 天不符，合计待核`" />
+          <el-alert v-if="refundMeta?.afterschool?.account_pending" type="warning" :closable="false"
+            title="收款资料待核（中行核验状态），金额保留，暂不能完整出表" />
+          <el-table :data="afterschoolRows" size="small" border style="margin-top: 8px;">
+            <el-table-column prop="child_code" label="编号" width="60" />
+            <el-table-column prop="child_name" label="姓名" width="90" />
+            <el-table-column label="核定状态" width="120">
+              <template #default="{ row }">{{ statusLabel(row.status, row.count) }}</template>
+            </el-table-column>
+            <el-table-column prop="workdays" label="当月工作日" width="90" />
+            <el-table-column label="中行核验状态" width="110">
+              <template #default="{ row }">{{ row.account_label }}</template>
+            </el-table-column>
+            <el-table-column label="退费金额" min-width="200">
+              <template #default="{ row }">{{ row.amount_cents === null ? "—" : "￥" + fmtCents(row.amount_cents) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
 
         <!-- 11 病缺追踪 -->
         <el-table v-else-if="current.code === '11'" :data="sicknessRows" size="small" border>
@@ -198,9 +238,11 @@ const careBase = ref(0);
 const careWorkdays = ref(19);
 const careTiers = ref<{ ratio: number; min_days: number | null }[]>([]);
 const stat07Rows = ref<Report07Row[]>([]);
+const stat07Pending = ref(false);
 const mealRows = ref<MealRow[]>([]);
 const afterschoolRows = ref<AfterschoolRow[]>([]);
 const sicknessRows = ref<SicknessRow[]>([]);
+const refundMeta = ref<RefundData | null>(null);
 
 const drawerTitle = computed(() => `${current.value.code} ${current.value.name}（${month.value}）`);
 
@@ -208,8 +250,7 @@ function statusLabel(status: string, count: number | null): string {
   if (status === "assessed") return `已核定 ${count ?? 0} 次`;
   if (status === "zero_confirmed") return "已确认零次";
   if (status === "paid_unassessed") return "已缴费未核定";
-  if (status === "enrolled_unpaid") return "已报名未缴费";
-  return "未参加晚托";
+  return status;
 }
 
 const basicColumns = computed(() => BASIC_COLUMNS[current.value.code] ?? []);
@@ -217,6 +258,7 @@ const basicColumns = computed(() => BASIC_COLUMNS[current.value.code] ?? []);
 async function loadPreview(): Promise<void> {
   loading.value = true;
   drawerError.value = "";
+  refundMeta.value = null;
   const code = current.value.code;
   try {
     if (["01", "02", "03", "04", "05"].includes(code)) {
@@ -224,18 +266,22 @@ async function loadPreview(): Promise<void> {
       basicRows.value = data.rows;
     } else if (code === "06") {
       const data = await get<RefundData>(`/refunds?month=${month.value}`);
+      refundMeta.value = data;
       careRows.value = data.care.rows;
       careBase.value = data.config.care_base_cents;
       careWorkdays.value = data.config.workdays;
       careTiers.value = data.config.care_tiers;
     } else if (code === "07") {
-      const data = await get<{ rows: Report07Row[] }>(`/reports/07?month=${month.value}`);
+      const data = await get<{ rows: Report07Row[]; attendance_pending?: boolean }>(`/reports/07?month=${month.value}`);
       stat07Rows.value = data.rows;
+      stat07Pending.value = !!data.attendance_pending;
     } else if (code === "08") {
       const data = await get<RefundData>(`/refunds?month=${month.value}`);
+      refundMeta.value = data;
       mealRows.value = data.meal.rows;
     } else if (code === "09") {
       const data = await get<RefundData>(`/refunds?month=${month.value}`);
+      refundMeta.value = data;
       afterschoolRows.value = data.afterschool.rows;
     } else if (code === "11") {
       const data = await get<{ rows: SicknessRow[] }>(`/reports/11?month=${month.value}`);

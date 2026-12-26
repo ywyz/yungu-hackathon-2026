@@ -41,7 +41,7 @@ class AfterschoolAssessment(Base):
 
 
 class RefundAdjustment(Base):
-    """退费更正流水：调整前后金额与原因，供追溯。已办理退费不被直接覆盖。"""
+    """退费更正流水：调整前后金额、原因、操作者，供追溯。已办理退费不被直接覆盖。"""
 
     __tablename__ = "refund_adjustments"
 
@@ -53,4 +53,5 @@ class RefundAdjustment(Base):
     after_cents: Mapped[int] = mapped_column(Integer, default=0)
     reason: Mapped[str] = mapped_column(String(200), default="")
     detail: Mapped[str] = mapped_column(Text, default="")
+    operator: Mapped[str] = mapped_column(String(50), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

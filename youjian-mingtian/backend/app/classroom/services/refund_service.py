@@ -18,6 +18,10 @@ from app.classroom.rules.stats_rules import is_full_absent
 from app.classroom.services.errors import BizError
 
 
+def _label(value: str, mapping: dict, default: str = "") -> str:
+    return mapping.get(value, default)
+
+
 def _month_tuple(month: str) -> tuple[int, int]:
     y, m = month.split("-")
     return int(y), int(m)
@@ -51,8 +55,14 @@ def compute(db: Session, month: str) -> dict[str, Any]:
     # 考勤未确认 → 白天考勤相关费用（伙食费/保教费）等待确认
     unconfirmed_workdays = [d for d in workdays if d not in confirmed_dates]
 
-    # ── 伙食费：每段连续整天请假只扣除首日，半天不计 ──
-    meal_rows = []
+    # 园历与配置工作日不符 → 待核，不静默选用其一
+    calendar_count = len(workdays)
+    calendar_mismatch = calendar_count != cfg.workdays
+    calendar_conflict = ({"calendar": calendar_count, "config": cfg.workdays}
+                         if calendar_mismatch else None)
+
+    # ── 伙食费：每段连续整天请假只扣除首日，半天不计；按幼儿汇总，段可展开 ──
+    seg_rows = []
     for s in sorted(segments, key=lambda s: (child_by_id[s.child_id].code, s.start_date, s.id)):
         if s.scope != "full":
             continue
@@ -61,7 +71,7 @@ def compute(db: Session, month: str) -> dict[str, Any]:
         if not r_days:
             continue
         child = child_by_id[s.child_id]
-        meal_rows.append({
+        seg_rows.append({
             "child_id": s.child_id,
             "child_code": child.code,
             "child_name": child.name,
@@ -73,6 +83,24 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             "rate_cents": cfg.meal_rate_cents,
             "amount_cents": refund_rules.meal_refund_cents(len(r_days), cfg.meal_rate_cents),
         })
+    meal_by_child: dict[int, dict] = {}
+    for r in seg_rows:
+        agg = meal_by_child.setdefault(r["child_id"], {
+            "child_id": r["child_id"], "child_code": r["child_code"], "child_name": r["child_name"],
+            "payment_label": _label(child_by_id[r["child_id"]].payment_status,
+                                     {"paid": "已缴费", "pending": "待核", "none": "未登记"}),
+            "days": 0, "amount_cents": 0, "rate_cents": r["rate_cents"],
+            "segments": [], "dates": [],
+        })
+        agg["days"] += r["days"]
+        agg["amount_cents"] += r["amount_cents"]
+        agg["segments"].append({
+            "segment_code": r["segment_code"], "leave_type": r["leave_type"],
+            "reason": r["reason"], "dates": r["dates"],
+            "days": r["days"], "amount_cents": r["amount_cents"],
+        })
+        agg["dates"] += r["dates"]
+    meal_rows = sorted(meal_by_child.values(), key=lambda r: r["child_code"])
     meal_total_days = sum(r["days"] for r in meal_rows)
     meal_total = sum(r["amount_cents"] for r in meal_rows)
 
@@ -106,14 +134,14 @@ def compute(db: Session, month: str) -> dict[str, Any]:
     care_total = sum(r["amount_cents"] for r in care_rows)
 
     # ── 晚托：100 元 × 核定次数 ÷ 当月工作日数，每人四舍五入到分后汇总 ──
+    # 09 清单仅列符合条件者（已报名且已缴费），核验使用各自的中行核验状态
+    account_labels = {"verified": "已核验", "pending": "待核", "unverified": "未核验"}
     afterschool_rows = []
     for c in children:
         a = assessments.get(c.id)
-        if not c.afterschool_enrolled:
-            status, count = "not_enrolled", None
-        elif not c.afterschool_paid:
-            status, count = "enrolled_unpaid", None
-        elif a is None:
+        if not (c.afterschool_enrolled and c.afterschool_paid):
+            continue
+        if a is None:
             status, count = "paid_unassessed", None
         elif a.zero_confirmed:
             status, count = "zero_confirmed", 0
@@ -132,6 +160,9 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             "status": status,
             "count": count,
             "amount_cents": amount,
+            "workdays": cfg.workdays,
+            "account_status": c.refund_account_verified,
+            "account_label": _label(c.refund_account_verified, account_labels, "未核验"),
             "trace": {
                 "月费用": cfg.afterschool_fee_cents,
                 "当月工作日": cfg.workdays,
@@ -139,6 +170,14 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             },
         })
     afterschool_total = sum(r["amount_cents"] or 0 for r in afterschool_rows if r["amount_cents"] is not None)
+    # 收款资料待核：金额保留，但阻止完整出表
+    account_pending = any(r["account_status"] != "verified" for r in afterschool_rows)
+    # 已存核定次数超过当月工作日 → 复查冲突（改小工作日数后仍可见）
+    assessment_conflicts = [
+        {"child_code": r["child_code"], "child_name": r["child_name"], "count": r["count"], "workdays": cfg.workdays}
+        for r in afterschool_rows
+        if r["count"] is not None and r["status"] == "assessed" and r["count"] > cfg.workdays
+    ]
 
     child_summary: dict[int, dict[str, int | None]] = {}
     for c in children_all:
@@ -166,6 +205,7 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             "diff_cents": adj.after_cents - adj.before_cents,
             "reason": adj.reason,
             "detail": adj.detail,
+            "operator": adj.operator,
             "created_at": adj.created_at.isoformat(sep=" ", timespec="seconds") if adj.created_at else "",
         })
 
@@ -186,12 +226,23 @@ def compute(db: Session, month: str) -> dict[str, Any]:
         "pending_dates": [fmt_date(d) for d in unconfirmed_workdays],
         "tier_conflict": tier_info["conflict"],
         "tier_conflicts": tier_info["conflicts"],
+        # 分档冲突或待核试算不得输出为完整定案
+        "hold": bool(tier_info["conflict"]),
+        "calendar_mismatch": calendar_mismatch,
+        "calendar_conflict": calendar_conflict,
         "meal": {"rows": meal_rows, "total_days": meal_total_days, "total_cents": meal_total},
         "care": {"rows": care_rows, "total_cents": care_total},
         "afterschool": {
             "rows": afterschool_rows,
             "total_cents": afterschool_total,
             "cannot_compute": cfg.workdays <= 0,
+            "calendar_mismatch": calendar_mismatch,
+            "calendar_conflict": calendar_conflict,
+            # 工作日为 0 或园历与配置不符 → 不出确定总额
+            "total_pending": cfg.workdays <= 0 or calendar_mismatch,
+            "account_pending": account_pending,
+            "finalizable": not (account_pending or cfg.workdays <= 0 or calendar_mismatch),
+            "assessment_conflicts": assessment_conflicts,
         },
         "adjustments": adjustment_rows,
         "child_summary": child_summary,
@@ -204,8 +255,8 @@ def child_amounts(db: Session, month: str) -> dict[int, dict[str, int | None]]:
 
 
 def log_refund_diffs(db: Session, month: str, before: dict, after: dict,
-                     reason: str, detail: str = "") -> None:
-    """记录退费更正流水：调整前后金额、差额与原因（已办理退费不被覆盖）。"""
+                     reason: str, detail: str = "", operator: str = "") -> None:
+    """记录退费更正流水：调整前后金额、差额、原因与操作者（已办理退费不被覆盖）。"""
     for child_id, after_vals in after.items():
         before_vals = before.get(child_id, {})
         for cat in ("meal", "care", "afterschool"):
@@ -217,7 +268,7 @@ def log_refund_diffs(db: Session, month: str, before: dict, after: dict,
                 db.add(RefundAdjustment(
                     category=cat, child_id=child_id, month=month,
                     before_cents=int(b), after_cents=int(a),
-                    reason=reason, detail=detail,
+                    reason=reason, detail=detail, operator=operator,
                 ))
 
 

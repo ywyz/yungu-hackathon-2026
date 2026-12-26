@@ -185,16 +185,25 @@ export interface ContactLogRow {
   note: string;
 }
 
-export interface MealRow {
-  child_code: string;
-  child_name: string;
+export interface MealSegmentRow {
   segment_code: string;
   leave_type: string;
   reason: string;
   dates: string[];
   days: number;
-  rate_cents: number;
   amount_cents: number;
+}
+
+export interface MealRow {
+  child_id: number;
+  child_code: string;
+  child_name: string;
+  payment_label: string;
+  days: number;
+  amount_cents: number;
+  rate_cents: number;
+  dates: string[];
+  segments: MealSegmentRow[];
 }
 
 export interface CareRow {
@@ -217,6 +226,9 @@ export interface AfterschoolRow {
   status: string;
   count: number | null;
   amount_cents: number | null;
+  workdays: number;
+  account_status: string;
+  account_label: string;
 }
 
 export interface AdjustmentRow {
@@ -230,6 +242,7 @@ export interface AdjustmentRow {
   diff_cents: number;
   reason: string;
   detail: string;
+  operator: string;
   created_at: string;
 }
 
@@ -250,12 +263,21 @@ export interface RefundData {
   pending_dates: string[];
   tier_conflict: boolean;
   tier_conflicts: { ratio: number; finance_min_days: number; generic_min_days: number }[];
+  hold: boolean;
+  calendar_mismatch: boolean;
+  calendar_conflict: { calendar: number; config: number } | null;
   meal: { rows: MealRow[]; total_days: number; total_cents: number };
   care: { rows: CareRow[]; total_cents: number };
   afterschool: {
     rows: AfterschoolRow[];
     total_cents: number;
     cannot_compute: boolean;
+    calendar_mismatch: boolean;
+    calendar_conflict: { calendar: number; config: number } | null;
+    total_pending: boolean;
+    account_pending: boolean;
+    finalizable: boolean;
+    assessment_conflicts: { child_code: string; child_name: string; count: number; workdays: number }[];
   };
   adjustments: AdjustmentRow[];
 }
