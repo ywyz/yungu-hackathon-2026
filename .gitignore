@@ -1,0 +1,5 @@
+.env*
+!.env.example
+.aicenter/
+node_modules/
+*.db
