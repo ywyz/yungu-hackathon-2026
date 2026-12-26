@@ -1,0 +1,63 @@
+#sheet {
+  max-width: 1000px; width: 100%; min-width: 0; margin-inline: auto;
+  overflow-x: auto; color: #203c34; text-align: left; font-size: 14px;
+}
+#sheet *, #sheet *::before, #sheet *::after {box-sizing:border-box}
+#sheet .rf-paper {
+  min-width: 690px; padding: 30px; background: white;
+  border: 1px solid #dbe4df; border-radius: 5px;
+}
+#sheet .rf-paper + .rf-paper {margin-top:18px}
+#sheet .rf-heading {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  font-size: 12px; color: #557167;
+}
+#sheet .rf-heading b {font-size: 21px; letter-spacing: .08em; color: #155443}
+#sheet .rf-heading span:last-child {text-align: right}
+#sheet .rf-meta {margin: 12px auto 20px; text-align:center; color: #4c675d; font-size:13px}
+#sheet .rf-hold {margin: -6px 0 14px; text-align: center; color: #934c13; font-size:13px}
+#sheet table {border-collapse:collapse; width:100%; font:inherit; line-height:1.7; margin:0; color:inherit}
+#sheet table :is(th, td) {
+  border: 1px solid #b3c7be; padding: 10px 7px; text-align:center;
+  background: white; font-size: inherit; font-weight:400; color:inherit;
+  white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+#sheet table :is(th, tfoot td) {font-weight: 600; background: #edf5f0}
+#sheet .rf-06 td:nth-child(3), #sheet .rf-07 td:nth-child(5),
+#sheet .rf-08 td:nth-child(4), #sheet .rf-11 td {white-space:normal; overflow-wrap:anywhere}
+#sheet .rf-11 {min-width:930px; font-size:13px}
+#sheet .rf-11 td:first-child {white-space:nowrap}
+#sheet .rf-review {display:flex; justify-content:space-around; margin-top:34px}
+#sheet .rf-trio {max-width: 790px; min-width: 0; margin-inline:auto; padding:12px clamp(14px, 5vw, 56px)}
+#sheet .rf-slip {
+  font: 18px/1.75 SimSun, "Songti SC", serif; min-height:280px; padding:20px 12px;
+  display:flex; flex-direction:column;
+}
+#sheet .rf-slip + .rf-slip {border-top:1px dashed #a0ada5}
+#sheet .rf-slip-title {text-align:center; font-size: 26px; letter-spacing: .3em; margin:0 0 10px .3em}
+#sheet .rf-reason {text-indent:2em}
+#sheet .rf-sign {margin-top:auto; padding-top: 16px; text-align:right}
+@page roadform {size: A4 portrait; margin:14mm}
+@page roadwide {size: A4 landscape; margin:12mm}
+@page roadnotes {size: A4 portrait; margin:10mm 15mm}
+@media print {
+  #sheet {
+    overflow:visible; width:100%; max-width:none; height:auto; max-height:none;
+    margin:0; padding:0; border:0; background:white; color:black; font-size:10pt;
+  }
+  #sheet .rf-paper {
+    page:roadform; width:100%; max-width:none; min-width:0; margin:0 !important;
+    padding:0; border:0; border-radius:0; box-shadow:none;
+  }
+  #sheet .rf-heading b, #sheet .rf-heading, #sheet .rf-meta, #sheet .rf-hold {color:black}
+  #sheet .rf-heading b {font-size:17pt}
+  #sheet .rf-11 {page:roadwide; font-size:9.5pt}
+  #sheet table :is(th,td) {border-color:#222; padding:2.2mm 1.2mm}
+  #sheet thead {display:table-header-group}
+  #sheet tr, #sheet .rf-review {break-inside:avoid}
+  #sheet .rf-trio {page:roadnotes; break-inside:avoid}
+  #sheet .rf-trio + .rf-trio {break-before:page}
+  #sheet .rf-slip {height:92mm; min-height:0; padding:3mm 4mm; break-inside:avoid; font-size:15pt; line-height:1.65}
+  #sheet .rf-slip-title {font-size:22pt; margin-bottom:1mm}
+  #sheet .rf-sign {padding-top:1mm}
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#174e40">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>幼见明天 · 班级管理工作台</title>
+<style>/* styles */</style>
+</head>
+<body>
+<div id="screen">
+<header><div class="wrap top">
+  <button class="logo" data-go="home" aria-label="幼见明天首页">
+    <svg width="40" height="40" viewBox="0 0 44 44" aria-hidden="true">
+      <rect width="44" height="44" rx="14" fill="#165441"/>
+      <circle cx="23" cy="13" r="5.5" fill="#ffcf72"/>
+      <path d="M8 17Q23 17 22 34Q8 34 8 17" fill="#d9eca8"/>
+      <path d="M36 17Q23 17 24 34Q36 34 36 17" fill="#faf8e7"/>
+    </svg><span>幼见明天</span>
+  </button>
+  <nav id="nav" aria-label="班务导航"></nav>
+  <button data-action="reset" class="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>重新演示</button>
+</div></header>
+<main class="wrap" id="app"></main>
+<footer class="wrap"><span>今天看见孩子，明天回应孩子。</span><span>虚构案例 · 仅在当前标签页演示</span></footer>
+</div>
+<div id="sheet"></div>
+<dialog id="resetDialog"><h2>回到演示开场？</h2><p>本页的考勤、更正和模拟电访将恢复初始状态。</p><div class="line"><button data-action="cancel">取消</button><button class="primary" data-action="restart">恢复初始数据</button></div></dialog>
+<template id="landscape">
+<svg class="scene" viewBox="0 0 420 182" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">
+<circle cx="261" cy="61" r="34" fill="#facc72"/>
+<g fill="none" stroke="#dac070" stroke-width="3" stroke-linecap="round"><path d="M260 14V5m46 53h9m-111 0h10m77-33 6-6m-67 7-7-7"/></g>
+<path d="M141 58q2-12 16-12c2-19 29-20 34 0q18-3 20 12zM309 42q1-8 11-7c4-18 27-14 29-1q10-1 13 8z" fill="#fffef7"/>
+<path d="M0 182Q87 89 220 105T420 89V182" fill="#c2d9a3"/>
+<path d="M76 182q158-49 237-73t107-10v83" fill="#91ba91"/>
+<path d="M249 148V83l47-36 47 36v65" fill="#fff6dc"/>
+<path d="m241 84 55-43 54 43" fill="none" stroke="#cb7955" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M282 150v-29a13 13 0 0 1 26 0v29" fill="#538673"/>
+<circle cx="296" cy="82" r="9" fill="#eeaa56"/>
+<path d="M258 100h14v17h-14zm60 0h14v17h-14z" fill="#a9d1c9"/>
+<g fill="#58906f"><ellipse cx="178" cy="99" rx="33" ry="37"/><ellipse cx="374" cy="101" rx="28" ry="42"/></g>
+<g fill="none" stroke="#336d57" stroke-width="4" stroke-linecap="round"><path d="M178 91v60m-14-50 14 12 12-13m185-13v64m0-33-12-14m12 3 10-9"/></g>
+<path d="M36 182q151-60 242-40t142-16v56" fill="#699d77"/>
+<path d="M256 182q-6-21 30-41h17q-21 18 8 41" fill="#f4dea4"/>
+<path d="M76 182q54-41 126-12l36 12" fill="#478366"/>
+<g fill="#f9d778"><circle cx="132" cy="163" r="4"/><circle cx="210" cy="152" r="4"/><circle cx="368" cy="162" r="4"/></g>
+<g fill="#fff9e5"><circle cx="148" cy="168" r="3"/><circle cx="195" cy="159" r="3"/><circle cx="388" cy="155" r="3"/><circle cx="349" cy="169" r="3"/></g>
+</svg></template>
+<noscript>请使用支持 JavaScript 的浏览器打开演示。</noscript>
+<script>/* scripts */</script>
+</body>
+</html>
