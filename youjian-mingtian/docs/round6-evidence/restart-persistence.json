@@ -1,0 +1,13 @@
+﻿{
+    "persisted":  true,
+    "before":  {
+                   "afterschool":  11053,
+                   "ding_days":  "15",
+                   "meal":  17000
+               },
+    "after_restart":  {
+                          "afterschool":  11053,
+                          "ding_days":  "15",
+                          "meal":  17000
+                      }
+}

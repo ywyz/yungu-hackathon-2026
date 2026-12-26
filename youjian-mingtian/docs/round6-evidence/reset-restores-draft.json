@@ -1,0 +1,14 @@
+﻿{
+    "afterschool":  10526,
+    "pending":  2,
+    "meal_rate":  1000,
+    "counts":  {
+                   "expected":  4,
+                   "full_present":  0,
+                   "partial":  1,
+                   "full_absent":  1,
+                   "pending":  2,
+                   "sick":  2
+               },
+    "meal":  16000
+}

@@ -1,0 +1,74 @@
+﻿[
+    {
+        "care_amount":  28600,
+        "care_ratio":  0.5,
+        "meal":  16000,
+        "label":  "initial-draft",
+        "report07_rows":  3,
+        "ding_amount":  7368,
+        "afterschool_total":  10526,
+        "report07_total":  16,
+        "counts":  {
+                       "expected":  4,
+                       "full_present":  0,
+                       "partial":  1,
+                       "full_absent":  1,
+                       "pending":  2,
+                       "sick":  2
+                   }
+    },
+    {
+        "care_amount":  28600,
+        "care_ratio":  0.5,
+        "meal":  16000,
+        "label":  "after-confirm",
+        "report07_rows":  3,
+        "ding_amount":  7368,
+        "afterschool_total":  10526,
+        "report07_total":  16,
+        "counts":  {
+                       "expected":  4,
+                       "full_present":  2,
+                       "partial":  1,
+                       "full_absent":  1,
+                       "pending":  0,
+                       "sick":  2
+                   }
+    },
+    {
+        "care_amount":  45760,
+        "care_ratio":  0.8,
+        "meal":  17000,
+        "label":  "after-extend",
+        "report07_rows":  3,
+        "ding_amount":  7368,
+        "afterschool_total":  10526,
+        "report07_total":  17,
+        "counts":  {
+                       "expected":  4,
+                       "full_present":  1,
+                       "partial":  1,
+                       "full_absent":  2,
+                       "pending":  0,
+                       "sick":  2
+                   }
+    },
+    {
+        "care_amount":  45760,
+        "care_ratio":  0.8,
+        "meal":  17000,
+        "label":  "after-15",
+        "report07_rows":  3,
+        "ding_amount":  7895,
+        "afterschool_total":  11053,
+        "report07_total":  17,
+        "counts":  {
+                       "expected":  4,
+                       "full_present":  1,
+                       "partial":  1,
+                       "full_absent":  2,
+                       "pending":  0,
+                       "sick":  2
+                   }
+    }
+]

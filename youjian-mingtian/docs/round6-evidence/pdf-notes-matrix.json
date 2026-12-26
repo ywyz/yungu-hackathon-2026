@@ -1,0 +1,38 @@
+﻿[
+    {
+        "notes":  6,
+        "actual":  6,
+        "pdf_bytes":  32456,
+        "file":  "notes-6.pdf"
+    },
+    {
+        "notes":  5,
+        "actual":  5,
+        "pdf_bytes":  31194,
+        "file":  "notes-5.pdf"
+    },
+    {
+        "notes":  4,
+        "actual":  4,
+        "pdf_bytes":  29243,
+        "file":  "notes-4.pdf"
+    },
+    {
+        "notes":  3,
+        "actual":  3,
+        "pdf_bytes":  24011,
+        "file":  "notes-3.pdf"
+    },
+    {
+        "notes":  1,
+        "actual":  1,
+        "pdf_bytes":  20044,
+        "file":  "notes-1.pdf"
+    },
+    {
+        "notes":  0,
+        "actual":  0,
+        "pdf_bytes":  1119,
+        "file":  "notes-0.pdf"
+    }
+]

@@ -1,0 +1,20 @@
+﻿{
+    "same_half_segment":  "LS-0004",
+    "overlap":  "rejected",
+    "over20":  "rejected",
+    "left_child_http":  {
+                            "r10":  200,
+                            "r09":  200,
+                            "refunds10":  200,
+                            "r06":  200,
+                            "r08":  200,
+                            "r07":  200,
+                            "refunds":  200
+                        },
+    "left_child_extend":  true,
+    "not_connected_jk":  {
+                             "g":  "å¾\u0085æ ¸",
+                             "j":  "æèå¸",
+                             "k":  "æªæ¥éï¼ç¨åéæ¨"
+                         }
+}
