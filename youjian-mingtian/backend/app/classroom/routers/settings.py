@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.db import get_db
+from app.classroom.db import get_db, get_write_db
 from app.classroom.models import Classroom
 from app.classroom.schemas.requests import CalendarDayIn, ClassroomIn, MonthConfigIn
 from app.classroom.rules import calendar_rules as cal
@@ -58,7 +58,7 @@ def get_month_config(month: str, db: Session = Depends(get_db)):
 
 
 @router.put("/month-config")
-def update_month_config(month: str, payload: MonthConfigIn, db: Session = Depends(get_db)):
+def update_month_config(month: str, payload: MonthConfigIn, db: Session = Depends(get_write_db)):
     return finance_service.update_month_config(db, cal.safe_parse_month(month),
                                                payload.model_dump(exclude={"operator"}, exclude_none=True),
                                                payload.operator or "林老师")
@@ -70,7 +70,7 @@ def calendar(month: str, db: Session = Depends(get_db)):
 
 
 @router.put("/calendar-day")
-def update_calendar_day(payload: CalendarDayIn, db: Session = Depends(get_db)):
+def update_calendar_day(payload: CalendarDayIn, db: Session = Depends(get_write_db)):
     return finance_service.update_calendar_day(db, payload.date, payload.is_workday)
 
 

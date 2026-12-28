@@ -38,7 +38,7 @@ if not %errorlevel%==0 (
 )
 
 echo [2/4] Ö´ÐÐÊý¾Ý¿âÇ¨ÒÆ...
-uv run alembic upgrade head
+uv run python -B -m app.classroom.db_migrate
 if not %errorlevel%==0 (
   echo [´íÎó] Ç¨ÒÆÊ§°Ü
   exit /b 1

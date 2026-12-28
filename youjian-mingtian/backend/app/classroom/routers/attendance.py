@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.db import get_db
+from app.classroom.db import get_db, get_write_db
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.schemas.requests import ConfirmIn, ExceptionIn
 from app.classroom.services import attendance_service
@@ -24,14 +24,14 @@ def month(month: str, db: Session = Depends(get_db)):
 
 
 @router.post("/exception")
-def exception(payload: ExceptionIn, db: Session = Depends(get_db)):
+def exception(payload: ExceptionIn, db: Session = Depends(get_write_db)):
     classroom = repo.basic.get_classroom(db)
     operator = payload.receiver or (classroom.teacher_name if classroom else "")
     return attendance_service.register_exception(db, payload.model_dump(), operator)
 
 
 @router.post("/confirm")
-def confirm(payload: ConfirmIn, db: Session = Depends(get_db)):
+def confirm(payload: ConfirmIn, db: Session = Depends(get_write_db)):
     classroom = repo.basic.get_classroom(db)
     operator = payload.operator or (classroom.teacher_name if classroom else "")
     return attendance_service.confirm_rest(db, cal.safe_parse_date(payload.date, "确认日期"), operator)

@@ -502,8 +502,8 @@ def test_f8_migration_0006_rule_basis(tmp_path):
     ver = con.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     con.close()
     assert "rule_basis" in cols
-    # 第九轮迁移链扩展：head 从 0006 推进到 0007（批次令牌/演示轮次）
-    assert ver == "0007"
+    # 迁移链扩展：head 推进至当前最新（含第十轮 0008）
+    assert ver == "0008"
 
     # 含历史的 0005 合成库：写入一笔流水后升级
     legacy_db = tmp_path / "legacy0005.db"

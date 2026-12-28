@@ -217,13 +217,14 @@ def test_step6b_print_flow(client):
     ding = next(l for l in leaves if l["child_code"] == "K04")
 
     # 预览不标记为已打印
-    client.get(f"/api/leaves/{ding['id']}/note")
+    preview = client.get(f"/api/leaves/{ding['id']}/note").json()
     leaves = client.get(f"/api/leaves?month={MONTH}").json()["rows"]
     assert next(l for l in leaves if l["id"] == ding["id"])["print_status"] == "unprinted"
 
-    # 确认打印成功（携带预览时的内容版本，第九轮 P1 起为必填）
+    # 确认打印成功（携带预览时的内容版本、段实例标识与演示轮次）
+    bind = {"segment_uid": preview["segment_uid"], "demo_epoch": preview["demo_epoch"]}
     r = client.post(f"/api/leaves/{ding['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": 1})
+                    json={"pages": 1, "result": "success", "content_version": 1, **bind})
     assert r.status_code == 200
     leaves = client.get(f"/api/leaves?month={MONTH}").json()["rows"]
     ding = next(l for l in leaves if l["id"] == ding["id"])
@@ -231,7 +232,7 @@ def test_step6b_print_flow(client):
 
     # 重复确认同一版本 → 拒绝
     r = client.post(f"/api/leaves/{ding['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": 1})
+                    json={"pages": 1, "result": "success", "content_version": 1, **bind})
     assert r.status_code == 400
 
     # 续假后提示重新打印，旧版本保留

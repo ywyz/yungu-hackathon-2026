@@ -187,9 +187,11 @@ export async function afterschoolPrintJob(month: string): Promise<PrintJob> {
   // 清单仅列已报名已缴费者；核验为各自的中行核验状态
   const rows: Record<string, string | number>[] = data.afterschool.rows.map((r) => ({
     child_code: r.child_code, child_name: r.child_name,
-    status: r.status === "assessed" ? `已核定 ${r.count ?? 0} 次${r.over_workdays ? "（超次，待复核）" : ""}`
+    status: r.status === "assessed" && typeof r.count === "number" && r.count > 0
+      ? `已核定 ${r.count} 次${r.over_workdays ? "（超次，待复核）" : ""}`
       : r.status === "zero_confirmed" ? "已确认零次" : "已缴费未核定",
-    count: r.count ?? "—",
+    count: r.status === "assessed" && typeof r.count === "number" && r.count > 0 ? r.count
+      : r.status === "zero_confirmed" ? 0 : "—",
     workdays: data.config.workdays,
     account: r.account_label,
     amount: r.amount_cents === null || r.amount_cents === undefined

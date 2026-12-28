@@ -54,6 +54,7 @@ import LeaveNoteDoc from "./LeaveNoteDoc.vue";
 const job = computed<PrintJob | null>(() => printStore.job);
 
 const notePages = computed<NotePayload[][]>(() => {
+  if (job.value?.notePages) return job.value.notePages;
   const notes = job.value?.notes ?? [];
   const pages: NotePayload[][] = [];
   for (let i = 0; i < notes.length; i += 3) {

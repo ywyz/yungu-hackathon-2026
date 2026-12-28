@@ -80,7 +80,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchVisible" title="批量打印 · 待打队列（按页确认结果）" width="860px" top="3vh">
+    <el-dialog v-model="batchVisible" title="批量打印 · 待打队列（按页确认结果）" width="860px" top="3vh" :before-close="onBatchBeforeClose">
       <div v-if="!batchData">
         <p class="muted" style="margin-top: 0;">
           默认选择与当月相交、已核实且未打印的有效版本（每页三张）；已打印、已撤销或被合并的段不再入选。
@@ -146,13 +146,13 @@
       </div>
 
       <template #footer>
-        <el-button v-if="!batchData" @click="batchVisible = false">取消（不记打印）</el-button>
+        <el-button v-if="!batchData" @click="closeBatchDialog">取消（不记打印）</el-button>
         <el-button v-if="!batchData" type="warning" plain @click="previewQueue">打印预览说明</el-button>
-        <el-button v-if="!batchData" type="primary" :disabled="!selectedQueue.length" @click="createBatch">
+        <el-button v-if="!batchData" type="primary" :disabled="!selectedQueue.length || creatingBatch" :loading="creatingBatch" @click="createBatch">
           建立打印批次（{{ selectedQueue.length }} 张）
         </el-button>
-        <el-button v-else @click="batchData = null; pageResults = {};">返回队列</el-button>
-        <el-button v-if="batchData" type="primary" @click="confirmBatch">确认打印结果</el-button>
+        <el-button v-else @click="backToQueue">返回队列</el-button>
+        <el-button v-if="batchData" type="primary" :disabled="confirmingBatch" :loading="confirmingBatch" @click="confirmBatch">确认打印结果</el-button>
       </template>
     </el-dialog>
 
@@ -213,8 +213,11 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="noteVisible" :title="`请假条 · ${noteTarget?.code}`" size="620px">
-      <div v-if="noteData">
+    <el-drawer v-model="noteVisible" :title="`请假条 · ${noteTarget?.code ?? ''}`" size="620px" @close="onNoteDrawerClose">
+      <div v-if="!noteConsistent" class="muted" style="padding: 24px 0;">
+        {{ noteLoading ? "请假条预览加载中……" : "暂无有效请假条纸面，请重新选择" }}
+      </div>
+      <div v-if="noteConsistent && noteData">
         <el-descriptions :column="3" size="small" border style="margin-bottom: 12px;">
           <el-descriptions-item label="打印状态">{{ printText(noteData.print_status ?? "") }}</el-descriptions-item>
           <el-descriptions-item label="内容版本">v{{ noteData.content_version }}</el-descriptions-item>
@@ -231,7 +234,7 @@
           版本变化后需重新预览再确认；打印失败时只需补打失败部分。
         </p>
 
-        <el-dialog v-model="printConfirmVisible" title="确认打印" width="380px" append-to-body>
+        <el-dialog v-model="printConfirmVisible" title="确认打印" width="380px" append-to-body :before-close="onConfirmBeforeClose">
           <el-form label-width="110px">
             <el-form-item label="确认的纸面版本">
               <span>v{{ printForm.content_version }}</span>
@@ -247,8 +250,8 @@
             </el-form-item>
           </el-form>
           <template #footer>
-            <el-button @click="printConfirmVisible = false">取消</el-button>
-            <el-button type="primary" @click="submitPrint">确认</el-button>
+            <el-button @click="closeConfirmDialog">取消</el-button>
+            <el-button type="primary" :disabled="!confirmActive || submittingPrint" @click="submitPrint">确认</el-button>
           </template>
         </el-dialog>
       </div>
@@ -257,7 +260,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post, put } from "../api/client";
 import type {
@@ -283,16 +286,37 @@ const queueRows = ref<QueueRow[]>([]);
 const queueTable = ref();
 const batchData = ref<PrintBatchView | null>(null);
 const pageResults = ref<Record<number, "success" | "failed">>({});
+const noteLoading = ref(false);
+const creatingBatch = ref(false);
+const confirmingBatch = ref(false);
+
+// 分域请求序号：列表、单张纸面、确认弹窗、批量弹窗互不错误作废
+let loadSeq = 0;
+let noteSeq = 0;
+let confirmSeq = 0;
+let batchSeq = 0;
+let queueSeq = 0;
+
+const noteConsistent = computed(() => Boolean(
+  noteData.value && noteTarget.value
+  && noteData.value.segment_id === noteTarget.value.id
+  && noteData.value.segment_code === noteTarget.value.code,
+));
 
 const createForm = ref({
   child_id: null as number | null, start: "", end: "", scope: "full" as "full" | "am" | "pm",
   leave_type: "personal" as "sick" | "personal" | "other", reason: "", receiver: "",
 });
 const extendForm = ref({ end_date: "" });
-// content_version 绑定发起预览时的纸面版本：缺少/过期由后端拒绝，不能只靠前端按钮
+// 确认弹窗冻结的快照：提交只读取该快照，绝不随 noteData 刷新而换成新版本
 const printForm = ref({
   pages: 1, result: "success" as "success" | "failed", content_version: 1,
 });
+const confirmSnapshot = ref<{
+  segment_id: number; content_version: number; segment_uid: string; demo_epoch: number;
+} | null>(null);
+const confirmActive = ref(false);
+const submittingPrint = ref(false);
 const correctForm = ref({
   action: "change_type" as "change_type" | "early_return" | "restore_days" | "revoke",
   leave_type: "personal" as "sick" | "personal" | "other",
@@ -313,13 +337,17 @@ function printTag(status: string): "success" | "warning" | "info" {
 }
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq;
   const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
-  const [segData, childData] = await Promise.all([
-    get<{ rows: SegmentView[] }>(`/leaves?month=${month}`),
-    get<{ rows: ChildRow[] }>("/children"),
-  ]);
-  segments.value = segData.rows.filter((s) => s.active || s.merged_into);
-  children.value = childData.rows;
+  try {
+    const [segData, childData] = await Promise.all([
+      get<{ rows: SegmentView[] }>(`/leaves?month=${month}`),
+      get<{ rows: ChildRow[] }>("/children"),
+    ]);
+    if (seq !== loadSeq) return;
+    segments.value = segData.rows.filter((s) => s.active || s.merged_into);
+    children.value = childData.rows;
+  } catch { /* 列表刷新失败保留当前有效界面，调用方不重复报错 */ }
 }
 
 async function submitCreate(): Promise<void> {
@@ -420,49 +448,152 @@ async function submitExtend(): Promise<void> {
   }
 }
 
+function invalidateConfirm(): void {
+  confirmSeq += 1;
+  confirmActive.value = false;
+  confirmSnapshot.value = null;
+  printConfirmVisible.value = false;
+  submittingPrint.value = false;
+}
+
+function closeConfirmDialog(): void {
+  invalidateConfirm();
+}
+
+function onConfirmBeforeClose(done: () => void): void {
+  invalidateConfirm();
+  done();
+}
+
+function onNoteDrawerClose(): void {
+  noteSeq += 1;
+  noteLoading.value = false;
+  noteData.value = null;
+  noteTarget.value = null;
+  invalidateConfirm();
+}
+
 async function openNote(row: SegmentView): Promise<void> {
-  noteTarget.value = row;
-  noteData.value = await get<NotePayload>(`/leaves/${row.id}/note`);
-  noteVisible.value = true;
+  const seq = ++noteSeq;
+  invalidateConfirm();
+  noteTarget.value = { ...row };
+  noteData.value = null; // 先清空旧纸面，加载期间绝不把旧纸面/旧段按钮暴露在新标题下
+  noteLoading.value = true;
+  // 抽屉原本未打开时等当前有效响应到达再打开，避免提前弹出遮罩挡住用户点击列表中另一张假条；
+  // 抽屉已打开时切目标则保持打开并清空纸面，仅当前 seq 响应可更新内容。
+  try {
+    const data = await get<NotePayload>(`/leaves/${row.id}/note`);
+    if (seq !== noteSeq || noteTarget.value?.id !== row.id) return;
+    if (data.segment_id !== row.id || data.segment_code !== row.code) return;
+    noteData.value = data;
+    noteVisible.value = true;
+  } catch (e) {
+    if (seq !== noteSeq) return;
+    ElMessage.error(`请假条预览加载失败：${(e as Error).message}`);
+  } finally {
+    if (seq === noteSeq) noteLoading.value = false;
+  }
+}
+
+async function refreshNoteIfCurrent(segId: number): Promise<void> {
+  const seq = noteSeq;
+  try {
+    const fresh = await get<NotePayload>(`/leaves/${segId}/note`);
+    if (seq === noteSeq && noteVisible.value && noteTarget.value?.id === segId
+        && fresh.segment_id === segId) {
+      noteData.value = fresh;
+    }
+  } catch { /* 刷新失败由下次打开预览提示 */ }
 }
 
 async function printNote(): Promise<void> {
-  if (!noteData.value) return;
-  // 打印前重新取数，避免预览后业务更正导致打印旧内容
+  if (!noteConsistent.value || !noteData.value || !noteTarget.value) return;
+  const segId = noteTarget.value.id;
+  const seq = noteSeq;
   try {
-    const fresh = await get<NotePayload>(`/leaves/${noteTarget.value?.id}/note`);
+    // 打印前重新取数，避免预览后业务更正导致打印旧内容
+    const fresh = await get<NotePayload>(`/leaves/${segId}/note`);
+    if (seq !== noteSeq || !noteVisible.value || noteTarget.value?.id !== segId) return;
     noteData.value = fresh;
+    if (fresh.active === false || !!fresh.merged_into || fresh.days_count <= 0 || fresh.printable === false) {
+      ElMessage.warning(
+        `请假条 ${fresh.segment_code} 当前不可打印：${(fresh.problems && fresh.problems.length ? fresh.problems.join("、") : "已撤销、合并或无有效在籍工作日")}（历史纸面仅供查看）`,
+      );
+      return;
+    }
     await requestPrint({ kind: "notes", notes: [fresh] });
   } catch (e) {
+    if (seq !== noteSeq) return;
     ElMessage.error(`打印已取消：${(e as Error).message}`);
   }
 }
 
 function openPrintConfirm(): void {
-  // 绑定当前预览的纸面版本：确认时携带；版本过期由后端拒绝（P1）
-  printForm.value.content_version = noteData.value?.content_version ?? 1;
+  if (!noteConsistent.value || !noteData.value || !noteTarget.value || !noteVisible.value || noteLoading.value) return;
+  const n = noteData.value;
+  if (n.segment_id !== noteTarget.value.id || n.segment_code !== noteTarget.value.code) {
+    ElMessage.error("纸面与当前假条不一致，请重新打开预览");
+    return;
+  }
+  if (!n.segment_uid || n.demo_epoch === undefined || n.demo_epoch === null) {
+    ElMessage.error("缺少纸面身份标识，请重新打开预览");
+    return;
+  }
+  // 冻结打开确认弹窗时的纸面版本、段实例 UID 与演示轮次；后续刷新不得改变本次确认对象
+  confirmSeq += 1;
+  submittingPrint.value = false;
+  confirmSnapshot.value = {
+    segment_id: n.segment_id,
+    content_version: n.content_version,
+    segment_uid: n.segment_uid,
+    demo_epoch: n.demo_epoch,
+  };
+  printForm.value = { pages: 1, result: "success", content_version: n.content_version };
+  confirmActive.value = true;
   printConfirmVisible.value = true;
 }
 
 async function submitPrint(): Promise<void> {
-  if (!noteTarget.value || !noteData.value) return;
+  // 弹窗一旦因过期失败而失效，即使对隐藏按钮重复触发 click 也不会再次发送
+  if (!confirmActive.value || submittingPrint.value || !confirmSnapshot.value) return;
+  const snap = { ...confirmSnapshot.value };
+  const result = printForm.value.result;
+  const pages = printForm.value.pages;
+  const seq = confirmSeq;
+  const isCurrentSession = (): boolean =>
+    seq === confirmSeq && noteVisible.value && noteTarget.value?.id === snap.segment_id;
+  submittingPrint.value = true;
   try {
-    await post(`/leaves/${noteTarget.value.id}/print`, {
-      ...printForm.value,
-      // 以提交时刻再次核对版本：预览后内容变化则先拒绝并刷新
-      content_version: noteData.value.content_version,
+    await post(`/leaves/${snap.segment_id}/print`, {
+      pages, result,
+      content_version: snap.content_version,
+      segment_uid: snap.segment_uid,
+      demo_epoch: snap.demo_epoch,
     });
-    ElMessage.success(printForm.value.result === "success" ? "已记录打印成功" : "已记录部分失败，可补打");
+    if (!isCurrentSession() || !confirmActive.value) {
+      void load(); // 后台列表仍同步真实落库结果，但不改动任何新窗口/新弹窗
+      return;
+    }
+    confirmActive.value = false;
+    confirmSnapshot.value = null;
+    ElMessage.success(result === "success" ? "已记录打印成功" : "已记录部分失败，可补打");
     printConfirmVisible.value = false;
-    noteData.value = await get<NotePayload>(`/leaves/${noteTarget.value.id}/note`);
+    await refreshNoteIfCurrent(snap.segment_id);
     await load();
   } catch (e) {
-    ElMessage.error((e as Error).message);
-    // 版本可能已过期：刷新预览，最新版本仍留在待打队列
-    try {
-      noteData.value = await get<NotePayload>(`/leaves/${noteTarget.value.id}/note`);
-      await load();
-    } catch { /* 刷新失败由下次加载提示 */ }
+    if (!isCurrentSession() || !confirmActive.value) {
+      void load();
+      return;
+    }
+    // 过期/失败：立即使本次确认失效并关闭原确认弹窗，教师须查看最新纸面后重新确认
+    confirmActive.value = false;
+    confirmSnapshot.value = null;
+    printConfirmVisible.value = false;
+    ElMessage.error(`${(e as Error).message}（本次确认已失效，请查看最新预览后重新确认）`);
+    await refreshNoteIfCurrent(snap.segment_id);
+    await load();
+  } finally {
+    if (seq === confirmSeq) submittingPrint.value = false;
   }
 }
 
@@ -494,27 +625,66 @@ function handleSelectionChange(rows: QueueRow[]): void {
   selectedQueue.value = rows;
 }
 
-async function openBatch(): Promise<void> {
+function resetBatchState(): void {
   batchData.value = null;
+  batchNotes.value = [];
   pageResults.value = {};
-  await loadQueue();
+  creatingBatch.value = false;
+  confirmingBatch.value = false;
+  selectedQueue.value = [];
+}
+
+function closeBatchDialog(): void {
+  batchSeq += 1;
+  resetBatchState();
+  batchVisible.value = false;
+}
+
+function onBatchBeforeClose(done: () => void): void {
+  batchSeq += 1;
+  resetBatchState();
+  done();
+}
+
+function backToQueue(): void {
+  // 允许确认挂起时返回队列：递增序号作废在途确认/建批回调，保留当前弹窗供建立新批次
+  batchSeq += 1;
+  resetBatchState();
   batchVisible.value = true;
-  // 默认选中全部有效待打项：等待表格与行渲染完成后再勾选（重开对话框时同样生效）
-  for (let i = 0; i < 20; i++) {
-    await nextTick();
-    if (queueTable.value?.$el?.querySelectorAll(".el-table__row").length) {
-      break;
+  queueTable.value?.clearSelection?.();
+}
+
+async function openBatch(): Promise<void> {
+  const seq = ++batchSeq;
+  resetBatchState();
+  try {
+    await loadQueue();
+    if (seq !== batchSeq) return;
+    batchVisible.value = true;
+    // 默认选中全部有效待打项：等待表格与行渲染完成后再勾选（重开对话框时同样生效）
+    for (let i = 0; i < 20; i++) {
+      if (seq !== batchSeq || !batchVisible.value || batchData.value) return;
+      await nextTick();
+      if (queueTable.value?.$el?.querySelectorAll(".el-table__row").length) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (seq !== batchSeq || !batchVisible.value || batchData.value) return;
+    queueRows.value.forEach((row) => {
+      if (row.valid) queueTable.value?.toggleRowSelection(row, true);
+    });
+  } catch (e) {
+    if (seq !== batchSeq) return;
+    ElMessage.error(`待打队列加载失败：${(e as Error).message}`);
   }
-  queueRows.value.forEach((row) => {
-    if (row.valid) queueTable.value?.toggleRowSelection(row, true);
-  });
 }
 
 async function loadQueue(): Promise<void> {
+  const seq = ++queueSeq;
   const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
   const data = await get<{ rows: QueueRow[] }>(`/leaves/queue?month=${month}`);
+  if (seq !== queueSeq) return;
   queueRows.value = data.rows;
 }
 
@@ -533,14 +703,18 @@ async function previewQueue(): Promise<void> {
 }
 
 async function createBatch(): Promise<void> {
-  if (!selectedQueue.value.length) return;
+  if (creatingBatch.value || batchData.value || !batchVisible.value || !selectedQueue.value.length) return;
+  const seq = ++batchSeq; // 作废旧批次在途建批/确认回调
+  const ids = selectedQueue.value.map((row) => row.id);
+  creatingBatch.value = true;
   try {
     const month = store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09";
     const res = await post<PrintBatchView>("/leaves/print-batch", {
       month,
-      segment_ids: selectedQueue.value.map((row) => row.id),
+      segment_ids: ids,
       operator: store.meta?.teacher_name || "林老师",
     });
+    if (seq !== batchSeq || !batchVisible.value || batchData.value) return;
     batchData.value = res;
     pageResults.value = {};
     batchNotes.value = res.pages.flatMap((p) => p.notes);
@@ -548,60 +722,118 @@ async function createBatch(): Promise<void> {
       ElMessage.warning(`已拦下 ${res.skipped.length} 张资料不全的假条，其余进入批次`);
     }
   } catch (e) {
+    if (seq !== batchSeq) return; // 旧建批失败不得干扰已建立的新批次
     ElMessage.error((e as Error).message);
+  } finally {
+    if (seq === batchSeq) creatingBatch.value = false;
   }
 }
 
 async function printBatch(): Promise<void> {
   if (!batchData.value) return;
+  const batchId = batchData.value.id;
+  // 冻结本批每张假条的版本与实例标识：打印前逐张比对当前纸面，任一变更或失效则整批停止
+  const frozenById = new Map(batchData.value.pages.flatMap((p) => p.notes.map((n) => [n.segment_id, n] as const)));
   try {
+    const segIds = Array.from(frozenById.keys());
+    const freshNotes = await Promise.all(segIds.map((sid) => get<NotePayload>(`/leaves/${sid}/note`)));
+    if (!batchData.value || batchData.value.id !== batchId || !batchVisible.value) return;
+    const invalidSegIds = new Set(
+      freshNotes
+        .filter((n) => {
+          if (n.segment_id === undefined) return true;
+          const frozen = frozenById.get(n.segment_id);
+          const versionChanged = !!frozen && frozen.content_version !== n.content_version;
+          const identityChanged = !!frozen?.segment_uid && frozen.segment_uid !== n.segment_uid;
+          return (
+            !n.active || !!n.merged_into || n.days_count <= 0 || n.printable === false
+            || versionChanged || identityChanged
+          );
+        })
+        .map((n) => n.segment_id),
+    );
+    if (invalidSegIds.size) {
+      ElMessage.warning(
+        `本批次有 ${invalidSegIds.size} 张假条内容已变更或失效（如续假、更正、园历/班籍调整），已停止整批打印；请重新建立打印批次后再打印`,
+      );
+      return;
+    }
     const pages = batchData.value.pages.map((p) => p.notes.map((n) => n.payload));
-    await requestPrint({ kind: "notes", notes: pages.flat() });
+    // 使用批次固化的分页清单渲染，不再由前端过滤后按 3 张重排
+    await requestPrint({ kind: "notes", notes: pages.flat(), notePages: pages });
   } catch (e) {
     ElMessage.error(`打印已取消：${(e as Error).message}`);
   }
 }
 
 async function confirmBatch(): Promise<void> {
-  if (!batchData.value) return;
-  const results = batchData.value.pages
+  if (confirmingBatch.value || !batchData.value || !batchVisible.value) return;
+  const currentBatch = batchData.value;
+  const targetId = currentBatch.id;
+  const targetToken = currentBatch.confirm_token ?? "";
+  const results = currentBatch.pages
     .filter((p) => !p.result && pageResults.value[p.page])
     .map((p) => ({ page: p.page, result: pageResults.value[p.page] }));
   if (!results.length) {
     ElMessage.info("请先为本批各页选择确认结果");
     return;
   }
+  const seq = batchSeq;
+  const isSameBatch = (): boolean =>
+    seq === batchSeq && batchVisible.value && batchData.value !== null
+    && batchData.value.id === targetId && (batchData.value.confirm_token ?? "") === targetToken;
+  confirmingBatch.value = true;
   try {
-    const res = await post<{ status: string; applied: { page: number }[]; already_confirmed: unknown[] }>(
-      `/leaves/print-batch/${batchData.value.id}/confirm`,
+    const res = await post<{
+      status: string; applied: { page: number }[]; already_confirmed: unknown[];
+      pages?: PrintBatchView["pages"];
+    }>(
+      `/leaves/print-batch/${targetId}/confirm`,
       {
         results, operator: store.meta?.teacher_name || "林老师",
         // 确认必须携带建批时返回的令牌（P2/P4）：演示重置后旧令牌失效
-        confirm_token: batchData.value.confirm_token ?? "",
+        confirm_token: targetToken,
       },
     );
+    if (!isSameBatch()) return; // 旧批次迟到响应不得覆盖新批次内容/状态/令牌/页清单或关闭新窗口
+    // 同步后端返回的最新批次页状态（并发重复确认时也能对齐真实状态）
+    batchData.value = {
+      ...batchData.value!, status: res.status,
+      pages: res.pages ?? batchData.value!.pages,
+    };
+    batchNotes.value = batchData.value.pages.flatMap((p) => p.notes);
     ElMessage.success(
       res.applied.length
         ? `已确认 ${res.applied.length} 页；对应版本已标记，其余仍留在待打队列`
-        : "该批次各页均已确认过，未重复记录",
+        : "该批次对应页均已确认过，未重复记录",
     );
-    // 刷新批次视图与列表
-    batchData.value = { ...batchData.value, status: res.status };
     await load();
+    if (!isSameBatch()) return;
     if (res.status === "done") {
-      batchVisible.value = false;
-      batchData.value = null;
+      closeBatchDialog();
     } else {
       const data = await get<{ rows: QueueRow[] }>(
         `/leaves/queue?month=${store.meta?.demo_focus_date.slice(0, 7) ?? "2026-09"}`);
+      if (!isSameBatch()) return;
       ElMessage.info(`待打队列剩余 ${data.rows.length} 张`);
     }
   } catch (e) {
+    if (!isSameBatch()) return; // 旧批次迟到失败不关新窗口、不弹旧错误
     ElMessage.error((e as Error).message);
+  } finally {
+    if (seq === batchSeq) confirmingBatch.value = false;
   }
 }
 
 onMounted(() => {
   void load();
+});
+
+onBeforeUnmount(() => {
+  loadSeq += 1;
+  noteSeq += 1;
+  confirmSeq += 1;
+  batchSeq += 1;
+  queueSeq += 1;
 });
 </script>

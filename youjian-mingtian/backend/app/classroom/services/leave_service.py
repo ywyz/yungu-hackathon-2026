@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import json
 import secrets
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.models import AttendanceRecord, AuditLog, LeaveSegment, PrintBatch, PrintRecord
+from app.classroom.db import begin_write_transaction
+from app.classroom.models import (
+    AttendanceRecord, AuditLog, Classroom, LeaveSegment, PrintBatch, PrintRecord,
+)
+from sqlalchemy import select
 from app.classroom.rules import calendar_rules as cal
-from app.classroom.rules.note_rules import build_note_payload, paginate_notes
+from app.classroom.rules.note_rules import REASON_MAX, build_note_payload, paginate_notes
 from app.classroom.services import refund_service, sickness_service
 from app.classroom.services.errors import BizError
 
@@ -36,28 +41,16 @@ def _months_of(days: list[date]) -> set[str]:
     return {cal.fmt_date(d)[:7] for d in days}
 
 
-def _reopen_corrected_followups(db: Session, child_id: int, days: list[date], seg_code: str) -> None:
-    """重新登记病假后：原有更正（corrected）行不能让新病缺被跳过。
-
-    按实际考勤重开为跟进中并重挂当前有效段；返园界限由 refresh_return_status 收回。
-    """
-    changed = False
-    for d in days:
-        fu = repo.sickness.followup_on(db, child_id, d)
-        if fu is None:
-            continue
-        rec = repo.basic.record_for(db, child_id, d)
-        if rec is None or "sick" not in (rec.am_status, rec.pm_status):
-            continue
-        if fu.status == "corrected":
-            fu.status = "tracking"
-            changed = True
-        if seg_code and fu.segment_code != seg_code:
-            fu.segment_code = seg_code
-            changed = True
-    if changed:
-        db.flush()
-        sickness_service.refresh_return_status(db, child_id)
+def _reopen_corrected_followups(db: Session, child_id: int, days: list[date], seg_code: str,
+                                reason: str = "") -> None:
+    """重新登记病假后：统一走 sickness_service 当前来源解析重开 corrected 行，不触碰不存在的行。"""
+    existing_days = [
+        d for d in days
+        if repo.sickness.followup_on(db, child_id, d) is not None
+    ]
+    if existing_days:
+        sickness_service.ensure_followups(db, child_id, existing_days, seg_code, reason)
+    sickness_service.refresh_return_status(db, child_id)
 
 
 def _snapshot_amounts(db: Session, months: set[str]) -> dict[str, dict]:
@@ -120,6 +113,391 @@ def _next_code(db: Session) -> str:
     return f"LS-{n:04d}"
 
 
+def _current_demo_epoch(db: Session) -> int:
+    classroom = repo.basic.get_classroom(db)
+    return int(classroom.demo_epoch) if classroom and classroom.demo_epoch is not None else 1
+
+
+def _ensure_segment_uid(seg: LeaveSegment, db: Session | None = None) -> str:
+    if not seg.segment_uid:
+        seg.segment_uid = str(uuid.uuid4())
+        if db is not None:
+            db.flush()
+    return seg.segment_uid
+
+
+def effective_leave_days(db: Session, seg: LeaveSegment, workdays: list[date] | None = None,
+                         child=None) -> list[date]:
+    """假段在园历实际工作日且发生在幼儿有效班籍内的日期集合（半天段同理）。"""
+    workdays = workdays if workdays is not None else repo.basic.all_workdays(db)
+    child = child if child is not None else repo.basic.get_child(db, seg.child_id)
+    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+    if child is None:
+        return []
+    return [d for d in seg_days if repo.basic.child_valid_on(db, child, d)]
+
+
+def _paper_payload(db: Session, seg: LeaveSegment, workdays: list[date] | None = None,
+                   classroom=None, child=None) -> dict:
+    """仅由纸面字段生成的请假条内容快照（不含 print_status / print_history 等易变状态）。"""
+    workdays = workdays if workdays is not None else repo.basic.all_workdays(db)
+    classroom = classroom if classroom is not None else repo.basic.get_classroom(db)
+    child = child if child is not None else repo.basic.get_child(db, seg.child_id)
+    seg_days = effective_leave_days(db, seg, workdays, child)
+    eff_start = seg_days[0] if seg_days else seg.start_date
+    eff_end = seg_days[-1] if seg_days else seg.end_date
+    payload = build_note_payload(
+        classroom.name if classroom else "",
+        child.code if child else "", child.name if child else "",
+        seg.code, seg.receiver_teacher, seg.reason,
+        eff_start if seg.scope == "full" else seg.start_date,
+        eff_end if seg.scope == "full" else seg.end_date,
+        seg.scope, len(seg_days), seg.content_version,
+    )
+    # 落款保持整段原始首日前一自然日；纸面区间端点与有效天数保持一致
+    payload["sign_date"] = cal.fmt_date(cal.natural_day_before(seg.start_date))
+    return payload
+
+
+def _paper_fingerprint(payload: dict) -> str:
+    """纸面内容指纹：忽略 content_version，只看真正呈现在纸面上的字段。"""
+    paper = {k: v for k, v in payload.items() if k != "content_version"}
+    return json.dumps(paper, sort_keys=True, ensure_ascii=False)
+
+
+def capture_paper_fingerprints(db: Session) -> dict[str, str]:
+    """园历变更前调用：返回 {segment_uid: 纸面指纹} 快照（键用不可复用 UID，抗 id 复用）。
+
+    供 finance_service.update_calendar_day 在修改 CalendarDay 前捕获：
+        paper_before = leave_service.capture_paper_fingerprints(db)
+    """
+    result = {}
+    for s in repo.leaves.active_segments(db):
+        uid = _ensure_segment_uid(s, db)
+        result[uid] = _paper_fingerprint(_paper_payload(db, s))
+    return result
+
+
+def bump_changed_calendar_notes(db: Session, before: dict[str, str],
+                                operator: str = "林老师", reason: str = "园历调整") -> list[str]:
+    """园历变更并 flush 后调用：仅真实纸面指纹变化的活跃假段升版一次，返回升版段编号列表。
+
+    无关日期修改、重复设置相同 is_workday、仅天数以外属性不变的园历修改都不会升版。
+    调用位置（主线程接入 finance_service.update_calendar_day）：
+        cd 修改并 db.flush() 之后、计算/记录退费差额前后均可：
+        leave_service.bump_changed_calendar_notes(db, paper_before, operator, detail)
+    """
+    changed = []
+    for s in repo.leaves.active_segments(db):
+        uid = s.segment_uid
+        if not uid or uid not in before:
+            continue
+        if _paper_fingerprint(_paper_payload(db, s)) != before[uid]:
+            changed.append(s)
+    if changed:
+        bump_paper_versions(db, changed, operator, reason)
+    return [s.code for s in changed]
+
+
+_CALENDAR_MERGE_ENTITY = "leave_calendar_merge"
+
+
+def _load_calendar_merge_members(db: Session, code: str) -> list[dict] | None:
+    """读取 code 当前仍生效的连续归并组成段记录（含各原段行 id 与分界范围）；已解除或无记录返回 None。"""
+    row = db.scalar(
+        select(AuditLog).where(
+            AuditLog.entity == _CALENDAR_MERGE_ENTITY, AuditLog.entity_id == code,
+        ).order_by(AuditLog.id.desc()).limit(1)
+    )
+    if row is None:
+        return None
+    try:
+        data = json.loads(row.after_json or "{}")
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("active_merge") is False:
+        return None
+    raw_members = data.get("members")
+    if not isinstance(raw_members, list) or len(raw_members) < 2:
+        return None
+    members = []
+    for m in raw_members:
+        if not isinstance(m, dict) or not m.get("start") or not m.get("end"):
+            return None
+        members.append({
+            "row_id": m.get("row_id", m.get("id")),
+            "code": m.get("code"),
+            "start": m["start"],
+            "end": m["end"],
+        })
+    return sorted(members, key=lambda m: (m["start"], m["row_id"] or 0))
+
+
+def _self_member(seg: LeaveSegment) -> dict:
+    return {"row_id": seg.id, "code": seg.code,
+            "start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date)}
+
+
+def _group_members_or_self(db: Session, seg: LeaveSegment) -> list[dict]:
+    return _load_calendar_merge_members(db, seg.code) or [_self_member(seg)]
+
+
+def _save_calendar_merge(db: Session, target: LeaveSegment, members: list[dict],
+                         operator: str, action: str, active: bool = True) -> None:
+    _audit(db, _CALENDAR_MERGE_ENTITY, target.code, action, "",
+           {"active_merge": active, "target_code": target.code,
+            "members": members if active else []}, operator)
+
+
+def _clear_calendar_merge(db: Session, seg: LeaveSegment, operator: str, action: str) -> None:
+    if _load_calendar_merge_members(db, seg.code) is not None:
+        _save_calendar_merge(db, seg, [], operator, action, active=False)
+
+
+def _member_span(member: dict) -> tuple[date, date]:
+    return cal.safe_parse_date(member["start"]), cal.safe_parse_date(member["end"])
+
+
+def _normalize_member_spans(members: list[dict]) -> list[dict]:
+    """归并重叠或自然日相邻的组成段分界。
+
+    相邻工作日按天补录属于同一连续请假，不能拆成多张各扣首日的假条；
+    隔着休园日/周末的独立申请保留分界，供园历恢复时按实际出勤拆分。
+    """
+    ordered = sorted(members, key=lambda m: (m["start"], m.get("row_id") or 0))
+    result: list[dict] = []
+    for m in ordered:
+        st, en = _member_span(m)
+        if result:
+            prev = result[-1]
+            _, pen = _member_span(prev)
+            if (st - pen).days <= 1:
+                prev["end"] = cal.fmt_date(max(pen, en))
+                if not prev.get("row_id") and m.get("row_id") is not None:
+                    prev["row_id"], prev["code"] = m.get("row_id"), m.get("code")
+                elif not prev.get("code") and m.get("code"):
+                    prev["code"] = m.get("code")
+                continue
+        result.append({"row_id": m.get("row_id"), "code": m.get("code"),
+                       "start": cal.fmt_date(st), "end": cal.fmt_date(en)})
+    return result
+
+
+def _collect_group_members(db: Session, segments: list[LeaveSegment]) -> list[dict]:
+    """汇总多段所属归并组成员，去除重复行并规范化相邻分界。"""
+    combined: list[dict] = []
+    for s in segments:
+        combined.extend(_group_members_or_self(db, s))
+    dedup: list[dict] = []
+    seen_ids: set[int] = set()
+    for m in sorted(combined, key=lambda x: (x["start"], x.get("row_id") or 0)):
+        rid = m.get("row_id")
+        if rid is not None and rid in seen_ids:
+            continue
+        if rid is not None:
+            seen_ids.add(rid)
+        dedup.append(dict(m))
+    return _normalize_member_spans(dedup)
+
+
+def _restore_reopened_calendar_merges(db: Session, workdays: list[date], operator: str) -> set[int]:
+    """桥接休园日重新成为工作日时，按最新考勤事实、当前包络/假别及组成段分界恢复分段。
+
+    不使用旧快照直接覆盖后续更正：末段右端取当前目标包络末端（保留续假），逐段仅保留当前仍具有
+    对应假别考勤事实（或无考勤记录的未来计划）的工作日，按开放工作日边界分组后重挂原段行。
+    """
+    touched: set[int] = set()
+    active_full = sorted(
+        [s for s in repo.leaves.active_segments(db) if s.scope == "full"],
+        key=lambda s: (s.child_id, s.start_date, s.id),
+    )
+    for a in active_full:
+        members = _load_calendar_merge_members(db, a.code)
+        if not members:
+            continue
+        eff_type = a.leave_type
+        spans = [(cal.safe_parse_date(m["start"]), cal.safe_parse_date(m["end"])) for m in members]
+        lo = min(st for st, _ in spans)
+        hi = max(en for _, en in spans)
+        bridge_workdays = [
+            wd for wd in workdays
+            if lo <= wd <= max(hi, a.end_date)
+            and not any(st <= wd <= en for st, en in spans)
+        ]
+        if not bridge_workdays:
+            continue
+
+        # 计算每个组成段当前仍有效的连续工作日组（剔除已恢复出勤/改为他假的日期）
+        runs_with_src: list[tuple[int | None, date, date]] = []
+        for idx, m in enumerate(members):
+            st = cal.safe_parse_date(m["start"])
+            en = cal.safe_parse_date(m["end"])
+            if idx == 0 and a.start_date > st:
+                st = a.start_date
+            if idx == len(members) - 1:
+                en = a.end_date  # 末段右端以当前组包络末端为准（保留归并后的续假/截断）
+            wds = cal.working_days_in_range(workdays, st, en) if st <= en else []
+            kept: list[date] = []
+            for wd in wds:
+                rec = repo.basic.record_for(db, a.child_id, wd)
+                if rec is None or eff_type in (rec.am_status, rec.pm_status):
+                    kept.append(wd)
+            runs: list[list[date]] = []
+            for wd in kept:
+                if runs and cal.adjacent_workday(workdays, runs[-1][-1], 1) == wd:
+                    runs[-1].append(wd)
+                else:
+                    runs.append([wd])
+            for run in runs:
+                runs_with_src.append((m.get("row_id"), run[0], run[-1]))
+
+        all_segs = repo.leaves.all_segments(db)
+        group_rows = [a] + sorted(
+            [s for s in all_segs if s.id != a.id and not s.active and s.merged_into == a.code],
+            key=lambda s: (s.start_date, s.id),
+        )
+        pool_by_id = {r.id: r for r in group_rows}
+        used_ids: set[int] = set()
+        assigned: list[tuple[LeaveSegment, bool]] = []  # (row, 是否由非活跃恢复)
+
+        for src_row_id, run_st, run_en in runs_with_src:
+            row = None
+            if src_row_id in pool_by_id and src_row_id not in used_ids:
+                row = pool_by_id[src_row_id]
+            else:
+                unused = sorted(
+                    [r for r in group_rows if r.id not in used_ids],
+                    key=lambda r: (r.id == a.id, r.start_date, r.id),
+                )
+                if unused:
+                    row = unused[0]
+            if row is None:
+                row = LeaveSegment(
+                    code=_next_code(db), child_id=a.child_id, leave_type=eff_type,
+                    reason=a.reason, start_date=run_st, end_date=run_en, scope="full",
+                    receiver_teacher=a.receiver_teacher, segment_uid=str(uuid.uuid4()),
+                    content_version=1, print_status="unprinted",
+                )
+                db.add(row)
+                db.flush()
+            was_inactive = not row.active
+            old = {"start": cal.fmt_date(row.start_date), "end": cal.fmt_date(row.end_date),
+                   "active": row.active, "leave_type": row.leave_type}
+            row.start_date, row.end_date = run_st, run_en
+            row.leave_type = eff_type
+            row.scope = "full"
+            row.active = True
+            row.merged_into = ""
+            row.updated_at = datetime.now()
+            if was_inactive:
+                row.content_version += 1
+                if row.print_status == "printed":
+                    row.print_status = "reprint_needed"
+            _audit(db, "leave", row.code, "园历恢复拆分原段", old,
+                   {"start": cal.fmt_date(run_st), "end": cal.fmt_date(run_en),
+                    "active": True, "leave_type": eff_type, "split_from": a.code,
+                    "bridge_workdays": [cal.fmt_date(bd) for bd in bridge_workdays]}, operator)
+            used_ids.add(row.id)
+            assigned.append((row, was_inactive))
+
+        for r in group_rows:
+            if r.id not in used_ids and r.id != a.id:
+                r.active = False
+                r.merged_into = ""
+                r.updated_at = datetime.now()
+
+        if eff_type == "sick":
+            relink_codes = {a.code} | {m["code"] for m in members if m.get("code")}
+            child_id = a.child_id
+            for fu in repo.sickness.followups_for_child(db, child_id):
+                if fu.segment_code in relink_codes and lo <= fu.date <= max(hi, a.end_date):
+                    owner = next((row for row, _ in assigned if row.start_date <= fu.date <= row.end_date), None)
+                    fu.segment_code = owner.code if owner is not None else ""
+        _save_calendar_merge(db, a, [], operator, "园历归并解除", active=False)
+        touched.add(a.child_id)
+    if touched:
+        db.flush()
+    return touched
+
+
+def reconcile_full_segments_for_calendar(db: Session, operator: str) -> None:
+    """园历调整后的连续请假段重算：同假别全天段按休园桥接归并，桥接工作日重开时按最新事实分段。
+
+    - 段的工作日口径始终按段包络 [start,end] × 当前园历工作日计算（与 _plan_statuses、07/08/10 一致）；
+    - 归并只在纯休园桥接上发生，不跨过其它假别的有效请假段包络；
+    - 被并入原段 active=False、merged_into 留痕不删除；桥接休园日恢复为工作日时恢复分段，再按新园历
+      重新归并仍被休园桥接的部分；
+    - 不删除原申请、更正记录或打印历史。版本号由调用方统一按纸面指纹变化处理。
+    """
+    db.flush()
+    workdays = repo.basic.all_workdays(db)
+    touched_children: set[int] = _restore_reopened_calendar_merges(db, workdays, operator)
+
+    # 因休园/日历变化使同假别全天段之间不再隔未请假工作日：按现有规则归并
+    for child in repo.basic.list_children(db, active_only=False):
+        while True:
+            merged_pair = False
+            actives = sorted(
+                [s for s in repo.leaves.active_segments(db, child.id) if s.scope == "full"],
+                key=lambda s: (s.start_date, s.id),
+            )
+            for i, a in enumerate(actives):
+                for b in actives[i + 1:]:
+                    if a.leave_type != b.leave_type:
+                        continue
+                    da = cal.working_days_in_range(workdays, a.start_date, a.end_date)
+                    db_days = cal.working_days_in_range(workdays, b.start_date, b.end_date)
+                    if not cal.spans_connected(da, db_days, workdays):
+                        continue
+                    # 中间若夹有其它假别的有效请假段，不得把异类假段包络吞进本段
+                    lo, hi = (a.end_date, b.start_date) if a.end_date <= b.start_date else (b.end_date, a.start_date)
+                    swallows_other_type = any(
+                        o.id not in (a.id, b.id) and o.leave_type != a.leave_type
+                        and o.start_date < hi and o.end_date > lo
+                        for o in actives
+                    )
+                    if swallows_other_type:
+                        continue
+                    members_before = _collect_group_members(db, [a, b])
+                    before_a = {"code": a.code, "start": cal.fmt_date(a.start_date), "end": cal.fmt_date(a.end_date),
+                                "days": len(da)}
+                    a.start_date = min(a.start_date, b.start_date)
+                    a.end_date = max(a.end_date, b.end_date)
+                    b.active = False
+                    b.merged_into = a.code
+                    b.updated_at = datetime.now()
+                    a.updated_at = datetime.now()
+                    if b.print_status == "printed" and a.print_status != "printed":
+                        a.print_status = "reprint_needed"
+                    if a.leave_type == "sick":
+                        for d_s in cal.working_days_in_range(workdays, b.start_date, b.end_date):
+                            fu = repo.sickness.followup_on(db, child.id, d_s)
+                            if fu is not None and fu.segment_code == b.code:
+                                fu.segment_code = a.code
+                    if len(members_before) >= 2:
+                        _save_calendar_merge(db, a, members_before, operator, "园历归并成分", active=True)
+                    else:
+                        _clear_calendar_merge(db, a, operator, "园历归并解除")
+                    _clear_calendar_merge(db, b, operator, "归并解除原分界")
+                    db.flush()
+                    _audit(db, "leave", b.code, "园历调整连续段归并", before_a,
+                           {"merged_into": a.code, "start": cal.fmt_date(a.start_date),
+                            "end": cal.fmt_date(a.end_date)}, operator)
+                    touched_children.add(child.id)
+                    merged_pair = True
+                    break
+                if merged_pair:
+                    break
+            if not merged_pair:
+                break
+
+    if touched_children:
+        db.flush()
+        from app.classroom.services import sickness_service
+        for cid in touched_children:
+            sickness_service.reconcile_child_followups(db, cid)
+
+
 def bump_paper_versions(db: Session, segments, operator: str, reason: str) -> int:
     """名册/班级等纸面内容变更：受影响的活跃假条升版并保留旧快照（P3）。
 
@@ -143,6 +521,8 @@ def bump_paper_versions(db: Session, segments, operator: str, reason: str) -> in
 
 def upsert_leave(db: Session, child, start: date, end: date, scope: str, leave_type: str,
                   reason: str, receiver: str, operator: str) -> LeaveSegment:
+    db.expire_all()
+    begin_write_transaction(db)
     workdays = repo.basic.all_workdays(db)
     _validate_roster_days(db, child, workdays, start, end, scope)
     if scope == "full":
@@ -203,6 +583,44 @@ def _detect_conflicts(db: Session, child_id: int, seg_days: list[date], leave_ty
         raise BizError("请假日期与已有假段冲突，同一天只能登记一种假别，请先通过更正入口处理：" + "；".join(conflicts))
 
 
+def _plan_upsert_merge_members(db: Session, merge: list[LeaveSegment],
+                              start: date, end: date,
+                              workdays: list[date]) -> list[dict] | None:
+    """_upsert_full 发生归并时计算应记录的组成段分界；无变化或仅单一连续段返回 None。
+
+    - 已有归并记录时保留内部原申请分界，仅把真正新增的工作日并入自然日相邻的首/末成员；
+    - 按天补录的相邻日期属于同一连续请假，不拆成各扣首日的多张假条；
+    - 隔着休园日等非工作日的独立登记保留分界，供园历恢复时按实际出勤拆分；
+    - 返回空列表表示原分界规范化后只剩单一连续段，需要解除旧归并记录。
+    """
+    target = merge[0]
+    existing = _load_calendar_merge_members(db, target.code)
+    base = _collect_group_members(db, merge)
+    covered: set[date] = set()
+    for m in base:
+        st, en = _member_span(m)
+        covered.update(cal.working_days_in_range(workdays, st, en))
+    seg_days = cal.working_days_in_range(workdays, start, end)
+    new_days = [d for d in seg_days if d not in covered]
+    if not new_days:
+        if existing is not None and base != existing:
+            return base if len(base) >= 2 else []
+        return None
+    # 同一次申请内被周末等非工作日隔开的工作日仍属连续一段，仅在与既有成员自然日相邻时并入
+    runs: list[tuple[date, date]] = []
+    for d in new_days:
+        if runs and cal.adjacent_workday(workdays, runs[-1][1]) == d:
+            runs[-1] = (runs[-1][0], d)
+        else:
+            runs.append((d, d))
+    base.extend({"row_id": None, "code": None, "start": cal.fmt_date(st), "end": cal.fmt_date(en)}
+                for st, en in runs)
+    base = _normalize_member_spans(base)
+    if len(base) < 2:
+        return [] if existing is not None else None
+    return base if (existing is None or base != existing) else None
+
+
 def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
                  reason: str, receiver: str, operator: str, workdays: list[date]) -> LeaveSegment:
     if start > end:
@@ -228,6 +646,7 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
         if s.scope != "full" and s.start_date in set(seg_days) and s.leave_type == leave_type:
             involved_days.append(s.start_date)
     before_amounts = _snapshot_amounts(db, _months_of(involved_days))
+    planned_members = _plan_upsert_merge_members(db, merge, start, end, workdays) if merge else None
 
     if merge:
         target = merge[0]
@@ -252,6 +671,7 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
             content_changed = True
             if s.print_status == "printed":
                 target.print_status = "reprint_needed"
+            _clear_calendar_merge(db, s, operator, "合并解除原分界")
         if reason and reason != target.reason:
             target.reason = reason
         if receiver and receiver != target.receiver_teacher:
@@ -264,11 +684,15 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
             _audit(db, "leave", target.code, "续假/合并", audit_before,
                    {"start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date),
                     "type": target.leave_type, "scope": target.scope}, operator)
+        if planned_members is not None:
+            _save_calendar_merge(db, target, planned_members, operator, "登记合并组成段",
+                                 active=bool(planned_members))
+            db.flush()
     else:
         target = LeaveSegment(
             code=_next_code(db), child_id=child.id, leave_type=leave_type,
             reason=reason, start_date=seg_days[0], end_date=seg_days[-1],
-            scope="full", receiver_teacher=receiver,
+            scope="full", receiver_teacher=receiver, segment_uid=str(uuid.uuid4()),
         )
         db.add(target)
         db.flush()
@@ -295,13 +719,15 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
 
     if leave_type == "sick":
         focus = _focus_date(db)
-        sick_days = [d for d in (all_days if merge else seg_days) if d <= focus]
+        sick_days = [d for d in (all_days if merge else seg_days)
+                     if d <= focus or repo.basic.get_day_confirmation(db, d) is not None]
         if sick_days:
             sickness_service.ensure_followups(db, child.id, sick_days, target.code, reason)
         # 撤销/更正后重登：原有 corrected 行按实际考勤重开并重挂有效段
         _reopen_corrected_followups(
             db, child.id,
             cal.working_days_in_range(workdays, target.start_date, target.end_date), target.code,
+            reason,
         )
 
     # 退费更正流水：按各自月份比较，重复提交零新增
@@ -309,8 +735,31 @@ def _upsert_full(db: Session, child, start: date, end: date, leave_type: str,
     return target
 
 
+def _update_half_paper_fields(db: Session, target: LeaveSegment, reason: str,
+                              receiver: str, operator: str) -> None:
+    """半天（及半天落到已有全天段上的同类幂等登记）统一更新纸面字段：仅真变化才升版。"""
+    reason_changed = bool(reason) and reason != target.reason
+    receiver_changed = bool(receiver) and receiver != target.receiver_teacher
+    if not (reason_changed or receiver_changed):
+        return
+    before_amounts = _snapshot_amounts(db, _months_of([target.start_date]))
+    audit_before = {"reason": target.reason, "receiver": target.receiver_teacher}
+    if reason_changed:
+        target.reason = reason
+    if receiver_changed:
+        target.receiver_teacher = receiver
+    target.content_version += 1
+    if target.print_status == "printed":
+        target.print_status = "reprint_needed"
+    target.updated_at = datetime.now()
+    _audit(db, "leave", target.code, "请假登记纸面调整", audit_before,
+           {"reason": target.reason, "receiver": target.receiver_teacher, "operator": operator},
+           operator)
+    _log_month_diffs(db, before_amounts, "请假登记调整", f"请假段 {target.code}", operator)
+
+
 def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
-                 reason: str, receiver: str, operator: str, workdays: list[date]) -> LeaveSegment:
+                  reason: str, receiver: str, operator: str, workdays: list[date]) -> LeaveSegment:
     if d not in workdays:
         raise BizError(f"{cal.fmt_date(d)} 不是工作日")
     actives = repo.leaves.active_segments(db, child.id)
@@ -319,6 +768,7 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
     covering = [s for s in actives if s.scope == "full" and s.start_date <= d <= s.end_date]
     for s in covering:
         if s.leave_type == leave_type:
+            _update_half_paper_fields(db, s, reason, receiver, operator)
             return s
         raise BizError(
             f"{cal.fmt_date(d)} 已有全天{TYPE_LABELS.get(s.leave_type, s.leave_type)}假段 {s.code}，"
@@ -334,16 +784,7 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
                 f"{cal.fmt_date(d)} 已登记{SCOPE_LABELS[scope]}{TYPE_LABELS.get(target.leave_type, target.leave_type)}"
                 f"假段 {target.code}，改假别请通过更正入口处理"
             )
-        if reason and reason != target.reason:
-            before_amounts = _snapshot_amounts(db, _months_of([d]))
-            target.reason = reason
-            target.content_version += 1
-            if target.print_status == "printed":
-                target.print_status = "reprint_needed"
-            target.updated_at = datetime.now()
-            _audit(db, "leave", target.code, "补充原因",
-                   {"reason": reason}, {"reason": reason, "operator": operator}, operator)
-            _log_month_diffs(db, before_amounts, "请假登记调整", f"请假段 {target.code}", operator)
+        _update_half_paper_fields(db, target, reason, receiver, operator)
         return target
 
     # 另一半天同类：不能拼成全天，需教师核实整日事实
@@ -359,16 +800,17 @@ def _upsert_half(db: Session, child, d: date, scope: str, leave_type: str,
     target = LeaveSegment(
         code=_next_code(db), child_id=child.id, leave_type=leave_type,
         reason=reason, start_date=d, end_date=d, scope=scope, receiver_teacher=receiver,
+        segment_uid=str(uuid.uuid4()),
     )
     db.add(target)
     db.flush()
 
     _sync_attendance(db, child.id, [d], scope, leave_type, operator, "半天请假登记")
 
-    if leave_type == "sick" and d <= _focus_date(db):
+    if leave_type == "sick" and (d <= _focus_date(db) or repo.basic.get_day_confirmation(db, d) is not None):
         sickness_service.ensure_followups(db, child.id, [d], target.code, reason)
     if leave_type == "sick":
-        _reopen_corrected_followups(db, child.id, [d], target.code)
+        _reopen_corrected_followups(db, child.id, [d], target.code, reason)
 
     _log_month_diffs(db, before_amounts, "半天请假登记", f"请假段 {target.code}", operator)
     return target
@@ -393,6 +835,8 @@ def create_segment(db: Session, payload: dict, operator: str) -> LeaveSegment:
 
 
 def extend_segment(db: Session, segment_id: int, new_end: str, operator: str) -> LeaveSegment:
+    db.expire_all()
+    begin_write_transaction(db)
     seg = repo.leaves.get_segment(db, segment_id)
     if seg is None or not seg.active:
         raise BizError("请假段不存在")
@@ -408,7 +852,76 @@ def extend_segment(db: Session, segment_id: int, new_end: str, operator: str) ->
 
 # ── 更正入口：改假别 / 提前返园 / 恢复出勤 / 撤销 ──
 
+
+def _segment_business_days(db: Session, seg: LeaveSegment, workdays: list[date] | None = None) -> list[date]:
+    """假段业务占用日集合：当前园历工作日 + 因临时改休被移出 workdays 但已有本段考勤/病缺登记的日期。
+
+    避免假段某日临时改休后，对该段更正/撤销遗漏该日，导致园历恢复时旧假别或已撤销病缺重现。
+    """
+    all_wd = workdays if workdays is not None else repo.basic.all_workdays(db)
+    base = set(cal.working_days_in_range(all_wd, seg.start_date, seg.end_date))
+    if seg.scope != "full":
+        base.add(seg.start_date)
+    else:
+        from sqlalchemy import select as _select
+        from app.classroom.models import CalendarDay
+
+        cal_dates = set(db.scalars(_select(CalendarDay.date).where(
+            CalendarDay.date >= seg.start_date, CalendarDay.date <= seg.end_date
+        )).all())
+        for r in db.scalars(_select(AttendanceRecord).where(
+            AttendanceRecord.child_id == seg.child_id,
+            AttendanceRecord.date >= seg.start_date,
+            AttendanceRecord.date <= seg.end_date,
+        )).all():
+            if r.date in cal_dates and seg.leave_type in (r.am_status, r.pm_status):
+                base.add(r.date)
+        for fu in repo.sickness.followups_for_child(db, seg.child_id):
+            if seg.start_date <= fu.date <= seg.end_date and fu.segment_code == seg.code:
+                base.add(fu.date)
+    return sorted(d for d in base if seg.start_date <= d <= seg.end_date)
+
+
+def _check_change_type_conflicts(db: Session, seg: LeaveSegment, new_type: str,
+                                 seg_days: list[date]) -> None:
+    """改假别的时段冲突规则：同一时段重叠的异类假段不得并存；不同半天时段互不冲突。
+
+    全天段与覆盖区间内异类半天冲突；半天段与覆盖当日的全天异类冲突或与同半天异类冲突；
+    半天互补段（上午事/下午病）不冲突，也不会被自动合并为全天。
+    """
+    seg_day_set = set(seg_days)
+    conflicts = []
+    for s in repo.leaves.active_segments(db, seg.child_id):
+        if s.id == seg.id or s.leave_type == new_type:
+            continue
+        s_days = cal.working_days_in_range(repo.basic.all_workdays(db), s.start_date, s.end_date)
+        if s.scope != "full" and not s_days:
+            s_days = [s.start_date] if seg.start_date <= s.start_date <= seg.end_date else []
+        scope_overlap = (
+            s.scope == seg.scope or s.scope == "full" or seg.scope == "full"
+        )
+        overlap = sorted(set(s_days) & seg_day_set)
+        if overlap and scope_overlap:
+            conflicts.append(f"{s.code}（{SCOPE_LABELS.get(s.scope, s.scope)}{TYPE_LABELS.get(s.leave_type, s.leave_type)}）")
+    if conflicts:
+        raise BizError("更正假别与已有假段的相同时段存在异类重叠：" + "、".join(conflicts) + "，请先处理冲突假段")
+
+
+def _reconcile_followups_by_day_fact(db: Session, child_id: int, days: list[date]) -> None:
+    """按更正后真实考勤逐日核对病缺行：仍有病缺（含另一半天）则保留/重开，无实际病缺才标 corrected。"""
+    for d in sorted(set(days)):
+        rec = repo.basic.record_for(db, child_id, d)
+        has_sick = rec is not None and "sick" in (rec.am_status, rec.pm_status)
+        fu = repo.sickness.followup_on(db, child_id, d)
+        if has_sick:
+            sickness_service.ensure_followups(db, child_id, [d])
+        elif fu is not None and fu.status in ("tracking", "returned"):
+            fu.status = "corrected"
+    sickness_service.reconcile_child_followups(db, child_id)
+
 def correct_segment(db: Session, segment_id: int, payload: dict, operator: str) -> dict:
+    db.expire_all()
+    begin_write_transaction(db)
     seg = repo.leaves.get_segment(db, segment_id)
     if seg is None or not seg.active:
         raise BizError("请假段不存在或已撤销")
@@ -437,7 +950,8 @@ def _correct_change_type(db: Session, seg: LeaveSegment, payload: dict, reason: 
                 "content_version": seg.content_version, "active": seg.active,
                 "merged_into": [], "merge_note": "假别未变化，未归并"}
     workdays = repo.basic.all_workdays(db)
-    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+    seg_days = _segment_business_days(db, seg, workdays)
+    _check_change_type_conflicts(db, seg, new_type, seg_days)
     # 变更前先收集可能被归并的相邻段及其全部月份（跨月差额流水不能漏月）
     involved = list(seg_days)
     if new_type in TYPE_LABELS and seg.scope == "full":
@@ -457,26 +971,13 @@ def _correct_change_type(db: Session, seg: LeaveSegment, payload: dict, reason: 
     seg.updated_at = datetime.now()
 
     _sync_attendance(db, seg.child_id, seg_days, seg.scope, new_type, operator, "更正:改假别")
-    if old_type == "sick" and new_type != "sick":
-        # 撤下病缺待办与已返园行（改后不再是病缺）；已发生的联系历史保留
-        for d in seg_days:
-            fu = repo.sickness.followup_on(db, seg.child_id, d)
-            if fu is not None and fu.status in ("tracking", "returned"):
-                fu.status = "corrected"
-    if new_type == "sick":
-        focus = _focus_date(db)
-        sick_days = [d for d in seg_days if d <= focus]
-        if sick_days:
-            sickness_service.ensure_followups(db, seg.child_id, sick_days, seg.code, seg.reason)
-        # 病改事再改回病：重新打开更正过的行（已返园的由返园界限收回）
-        for d in seg_days:
-            fu = repo.sickness.followup_on(db, seg.child_id, d)
-            if fu is not None and fu.status == "corrected":
-                fu.status = "tracking"
-        sickness_service.refresh_return_status(db, seg.child_id)
+    # 逐日按更正后的实际考勤事实核对病缺行：一个半天更正不得撤下仍存病缺的另一半天
+    _reconcile_followups_by_day_fact(db, seg.child_id, seg_days)
     db.flush()
     # 与相邻同假别同时段段归并（按真实时段；时段不同或无相邻段时不归并并说明依据）
     merge = _merge_adjacent_after_change(db, seg, workdays, reason, operator)
+    if new_type == "sick" or old_type == "sick":
+        sickness_service.reconcile_child_followups(db, seg.child_id)
     _audit(db, "leave", seg.code, "更正:改假别", audit_before,
            {"type": new_type, "start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
             "scope": seg.scope, "reason": reason, "operator": operator,
@@ -523,6 +1024,7 @@ def _merge_adjacent_after_change(db: Session, seg: LeaveSegment, workdays: list[
     # 归并到开始最早的一段：剩余段并入，范围取并集
     pool = [seg] + merge
     target = min(pool, key=lambda s: s.start_date)
+    combined_members = _collect_group_members(db, pool)
     all_days = set(seg_days)
     for s in merge:
         all_days |= set(cal.working_days_in_range(workdays, s.start_date, s.end_date))
@@ -565,6 +1067,12 @@ def _merge_adjacent_after_change(db: Session, seg: LeaveSegment, workdays: list[
                 fu = repo.sickness.followup_on(db, s.child_id, s.start_date)
                 if fu is not None and fu.segment_code == s.code:
                     fu.segment_code = target.code
+    if len(combined_members) >= 2:
+        _save_calendar_merge(db, target, combined_members, operator, "更正改假别合并组成段", active=True)
+    else:
+        _clear_calendar_merge(db, target, operator, "更正改假别解除归并")
+    for s in absorbed:
+        _clear_calendar_merge(db, s, operator, "合并解除原分界")
     db.flush()
     _audit(db, "leave", target.code, "更正:改假别归并", audit_before_target,
            {"start": cal.fmt_date(target.start_date), "end": cal.fmt_date(target.end_date),
@@ -582,7 +1090,7 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
                      reason: str, operator: str, action_label: str) -> dict:
     """按实际在园时段重建请假段：恢复出勤日期，剩余连续日保留，必要时拆段。"""
     workdays = repo.basic.all_workdays(db)
-    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
+    seg_days = _segment_business_days(db, seg, workdays)
     if mode == "all":
         restore = list(seg_days)
     elif mode is None:  # early_return：返园当日及之后恢复出勤
@@ -597,7 +1105,7 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
                 f"返园日期不能晚于请假结束日期（{cal.fmt_date(seg.end_date)}），"
                 "提前返园日期须在该段有效请假工作日内"
             )
-        if rd not in set(seg_days):
+        if rd not in set(cal.working_days_in_range(workdays, seg.start_date, seg.end_date)):
             raise BizError(
                 f"{cal.fmt_date(rd)} 不是请假段 {seg.code} 内的工作日（休园/非工作日），"
                 "返园日期须为有效请假工作日"
@@ -639,9 +1147,12 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
         _set_attendance(db, child.id, d, am, pm, operator, action_label)
     if seg.leave_type == "sick":
         for d in restore:
+            rec_now = repo.basic.record_for(db, child.id, d)
+            still_sick = rec_now is not None and "sick" in (rec_now.am_status, rec_now.pm_status)
             fu = repo.sickness.followup_on(db, child.id, d)
-            if fu is not None and fu.status in ("tracking", "returned"):
-                # 跟进中与已返园的行都要正确撤下（保留联系历史可回看）
+            if fu is not None and fu.status in ("tracking", "returned") and not still_sick:
+                # 跟进中与已返园的行在当日已无实际病缺时撤下（保留联系历史可回看）；
+                # 另一半天仍有病缺时保留该行
                 fu.status = "corrected"
 
     # 重建段：剩余连续工作日保留；中断则拆为两段
@@ -676,8 +1187,31 @@ def _correct_restore(db: Session, seg: LeaveSegment, early_return_on: str | None
         if seg.leave_type == "sick" and groups:
             # 病缺行随拆段重挂：新段代码与独立事件，组间返园界限阻断归并
             sickness_service.relink_followups_after_split(db, child.id, seg, groups, new_segments)
+    # 更正可能拆出多张假条。分别裁剪原申请，不能丢掉剩余假条内部跨休园日的分界。
+    members = _load_calendar_merge_members(db, seg.code)
+    if members:
+        for owner in [seg, *new_segments]:
+            clipped = []
+            if owner.active:
+                for m in members:
+                    st, en = _member_span(m)
+                    st, en = max(st, owner.start_date), min(en, owner.end_date)
+                    if st <= en:
+                        clipped.append(dict(m, start=cal.fmt_date(st), end=cal.fmt_date(en)))
+            if len(clipped) < 2:
+                if owner is seg:
+                    _save_calendar_merge(db, seg, [], operator, "更正解除归并", active=False)
+                continue
+            # 拆出的新段不再借用原组的行号，避免再次归并时按相同编号误去重。
+            if owner is not seg:
+                for part in clipped:
+                    part.update(row_id=None, code=None)
+                clipped[0].update(row_id=owner.id, code=owner.code)
+            _save_calendar_merge(db, owner, clipped, operator, "更正后保留归并分界")
     seg.updated_at = datetime.now()
     db.flush()
+    if seg.leave_type == "sick":
+        sickness_service.reconcile_child_followups(db, child.id)
     _audit(db, "leave", seg.code, action_label, audit_before,
            {"start": cal.fmt_date(seg.start_date), "end": cal.fmt_date(seg.end_date),
             "active": seg.active, "reason": reason, "operator": operator,
@@ -696,11 +1230,14 @@ def segment_view(db: Session, s: LeaveSegment, month: str | None = None) -> dict
     if month:
         y, m = (int(x) for x in month.split("-"))
         month_tuple = (y, m)
-    r_days = cal.refundable_days(seg_days, month_tuple)
+    valid_seg_days = [d for d in seg_days if repo.basic.child_valid_on(db, child, d)]
+    r_days = cal.refundable_days(valid_seg_days, month_tuple)
     classroom = repo.basic.get_classroom(db)
     return {
         "id": s.id,
         "code": s.code,
+        "segment_uid": s.segment_uid or "",
+        "demo_epoch": classroom.demo_epoch if classroom else 1,
         "child_id": s.child_id,
         "child_code": child.code if child else "",
         "child_name": child.name if child else "",
@@ -718,8 +1255,8 @@ def segment_view(db: Session, s: LeaveSegment, month: str | None = None) -> dict
         "content_version": s.content_version,
         "active": s.active,
         "merged_into": s.merged_into,
-        "working_days": [cal.fmt_date(d) for d in seg_days],
-        "working_days_count": len(seg_days),
+        "working_days": [cal.fmt_date(d) for d in valid_seg_days],
+        "working_days_count": len(valid_seg_days),
         "refundable_days": [cal.fmt_date(d) for d in r_days],
         "refundable_count": len(r_days),
         "receipt_date": cal.fmt_date(cal.natural_day_before(s.start_date)),
@@ -739,16 +1276,18 @@ def note_payload(db: Session, segment_id: int) -> dict:
     seg = repo.leaves.get_segment(db, segment_id)
     if seg is None:
         raise BizError("请假段不存在")
-    child = repo.basic.get_child(db, seg.child_id)
-    classroom = repo.basic.get_classroom(db)
-    workdays = repo.basic.all_workdays(db)
-    seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
-    payload = build_note_payload(
-        classroom.name if classroom else "", child.code, child.name,
-        seg.code, seg.receiver_teacher, seg.reason,
-        seg.start_date, seg.end_date, seg.scope, len(seg_days), seg.content_version,
-    )
+    uid = _ensure_segment_uid(seg, db)
+    payload = _paper_payload(db, seg)
+    # 确认弹窗/预览绑定字段：假段实例身份 + 演示轮次 + 纸面版本 + 段 id
+    payload["segment_id"] = seg.id
+    payload["segment_uid"] = uid
+    payload["demo_epoch"] = _current_demo_epoch(db)
     payload["print_status"] = seg.print_status
+    payload["active"] = bool(seg.active)
+    payload["merged_into"] = seg.merged_into or ""
+    problems = _note_problems(seg, payload)
+    payload["problems"] = problems
+    payload["printable"] = bool(seg.active and not seg.merged_into and not problems)
     payload["print_history"] = [
         {"printed_at": p.printed_at.isoformat(sep=" ", timespec="seconds") if p.printed_at else "",
          "printed_by": p.printed_by, "pages": p.pages, "result": p.result,
@@ -759,13 +1298,18 @@ def note_payload(db: Session, segment_id: int) -> dict:
 
 
 def confirm_print(db: Session, segment_id: int, pages: int, result: str,
-                  operator: str, note: str = "", content_version: int | None = None) -> dict:
-    """单张确认：必须绑定发起预览时的纸面版本（P1）。
+                  operator: str, note: str = "", content_version: int | None = None,
+                  segment_uid: str | None = None, demo_epoch: int | None = None) -> dict:
+    """单张确认：必须同时绑定假段实例身份 segment_uid、演示轮次 demo_epoch 与纸面版本 content_version。
 
-    - 缺少版本：拒绝（不能由前端按钮单独保证，旧请求也必须验证）；
-    - 版本过期：拒绝，最新版本仍留在待打队列，不按当前最新内容补造历史；
-    - 同一版本已确认成功：拒绝重复确认。
+    - 任一绑定参数缺失：BizError 400，不写入任何历史或状态；
+    - segment_uid 不属于当前数字 id 对应的段实例（如重置/合并后 id 复用）或演示轮次不一致：拒绝；
+    - 段已撤销、合并或失效、不可打印（缺老师/原因/超长/缺落款）：拒绝；
+    - content_version 过期：拒绝，最新版本仍留在待打队列，历史只存所确认版本对应的纸面快照；
+    - 同一版本已确认成功：拒绝重复确认；失败确认与补打保留正常行为。
     """
+    db.expire_all()
+    begin_write_transaction(db)
     seg = repo.leaves.get_segment(db, segment_id)
     if seg is None:
         raise BizError("请假段不存在")
@@ -776,24 +1320,44 @@ def confirm_print(db: Session, segment_id: int, pages: int, result: str,
             "缺少可核对的纸面内容版本：请携带发起预览时的内容版本再确认，"
             "确认不能脱离所预览的纸面快照"
         )
-    history = repo.leaves.print_records_for(db, segment_id)
-    for p in history:
-        if p.content_version == content_version and p.result == "success":
-            raise BizError("该版本请假条已确认打印成功，请勿重复确认；内容变更后可重新打印")
     if content_version != seg.content_version:
         raise BizError(
             f"预览版本已过期（预览 v{content_version}，当前 v{seg.content_version}）："
             "请重新预览最新纸面内容后再确认；最新版本仍留在待打队列"
         )
-    payload = note_payload(db, segment_id)
+    if not segment_uid or demo_epoch is None:
+        raise BizError(
+            "缺少单张确认身份绑定参数（segment_uid / demo_epoch）："
+            "请重新打开请假条预览并携带预览返回的完整绑定信息再确认"
+        )
+    current_epoch = _current_demo_epoch(db)
+    try:
+        req_epoch = int(demo_epoch)
+    except (TypeError, ValueError):
+        raise BizError("演示轮次 demo_epoch 不合法，请重新预览") from None
+    if req_epoch != current_epoch:
+        raise BizError("演示轮次已变化（预览所属轮次已失效）：请重新预览当前演示轮次的假条后再确认")
+    if not seg.active or seg.merged_into:
+        raise BizError(f"请假段 {seg.code} 已撤销、合并或失效，不能确认打印")
+    if not seg.segment_uid or segment_uid != seg.segment_uid:
+        raise BizError("假段身份标识不匹配（可能已重置或复用编号）：旧确认不得作用于当前假条")
+    paper = _paper_payload(db, seg)
+    problems = _note_problems(seg, paper)
+    if problems:
+        raise BizError(f"请假条当前不可打印：{'、'.join(problems)}")
+    history = repo.leaves.print_records_for(db, segment_id)
+    for p in history:
+        if p.content_version == content_version and p.result == "success":
+            raise BizError("该版本请假条已确认打印成功，请勿重复确认；内容变更后可重新打印")
     db.add(PrintRecord(
         segment_id=segment_id, printed_by=operator, pages=pages, result=result,
-        content_version=content_version, content_json=json.dumps(payload, ensure_ascii=False),
+        content_version=content_version, content_json=json.dumps(paper, ensure_ascii=False),
         note=note,
     ))
     seg.print_status = "printed" if result == "success" else "unprinted"
     db.flush()
-    return {"ok": True}
+    return {"ok": True, "content_version": seg.content_version,
+            "print_status": seg.print_status, "segment_uid": seg.segment_uid}
 
 
 def _segments_intersecting_month(db: Session, month: str, active_only: bool = True) -> list[LeaveSegment]:
@@ -807,7 +1371,7 @@ def _segments_intersecting_month(db: Session, month: str, active_only: bool = Tr
     segments = repo.leaves.active_segments(db) if active_only else repo.leaves.all_segments(db)
     result = []
     for s in segments:
-        seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
+        seg_days = effective_leave_days(db, s, workdays, child_by_id.get(s.child_id))
         if any(d.year == y and d.month == m for d in seg_days):
             result.append(s)
     result.sort(key=lambda s: (child_by_id[s.child_id].code, s.start_date, s.code))
@@ -825,24 +1389,27 @@ def month_notes(db: Session, month: str) -> dict:
     notes = []
     for s in segments:
         child = repo.basic.get_child(db, s.child_id)
-        seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
-        notes.append(build_note_payload(
-            classroom.name if classroom else "", child.code, child.name,
-            s.code, s.receiver_teacher, s.reason, s.start_date, s.end_date, s.scope,
-            len(seg_days), s.content_version,
-        ))
+        notes.append(_paper_payload(db, s, workdays, classroom, child))
     return {"notes": notes, "pages": paginate_notes(notes)}
 
 
 def _note_problems(seg: LeaveSegment, payload: dict) -> list[str]:
-    """资料不全仅拦该条并提示，不能擅填或截断。"""
+    """统一可打印性判定（与前端 print.ts 一致）：仅拦该条并提示，不擅填或静默截断。"""
     problems = []
     if not payload.get("teacher"):
         problems.append("缺少收条老师")
-    if not (payload.get("reason") or "").strip():
+    reason = payload.get("reason") or ""
+    if not reason.strip():
         problems.append("缺少请假原因")
+    elif len(reason) > REASON_MAX:
+        problems.append(
+            f"请假原因过长（{len(reason)} 字 > {REASON_MAX} 字，会超出单张版面），"
+            "请精简原因后重新打印"
+        )
     if not payload.get("sign_date"):
         problems.append("缺少落款日期")
+    if payload.get("days_count", 1) <= 0:
+        problems.append("无有效在籍工作日")
     return problems
 
 
@@ -860,16 +1427,13 @@ def print_queue(db: Session, month: str) -> dict:
         if s.print_status == "printed":
             continue  # 已印版本不入队
         child = repo.basic.get_child(db, s.child_id)
-        seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
-        payload = build_note_payload(
-            classroom.name if classroom else "", child.code, child.name,
-            s.code, s.receiver_teacher, s.reason, s.start_date, s.end_date, s.scope,
-            len(seg_days), s.content_version,
-        )
+        payload = _paper_payload(db, s, workdays, classroom, child)
         problems = _note_problems(s, payload)
         rows.append({
             "id": s.id,
             "segment_id": s.id,
+            "segment_uid": s.segment_uid or "",
+            "demo_epoch": classroom.demo_epoch if classroom else 1,
             "code": s.code,
             "child_code": child.code,
             "child_name": child.name,
@@ -887,14 +1451,15 @@ def print_queue(db: Session, month: str) -> dict:
 
 
 def create_print_batch(db: Session, segment_ids: list[int], month: str, operator: str) -> dict:
-    """建立打印批次：每页三张，保存各页段号、内容版本与内容快照。
+    """建立打印批次：先统一做可打印性校验，有效条目按队列确定顺序每页三张固化分页。
 
-    预览、取消、导出均不记成功；资料不全的条目仅拦该条并提示，不进批次。
+    预览、取消、导出均不记成功；资料不全或超长（>50 字）的条目仅拦该条并在
+    skipped / excluded 中返回原因，绝不进入批次或分页。全部无效或 0 张时不建批（400）。
     """
     if not segment_ids:
         raise BizError("请至少选择一张请假条")
     seen: set[int] = set()
-    chosen: list[LeaveSegment] = []
+    selected_valid: dict[int, LeaveSegment] = {}
     skipped: list[dict] = []
     queue = print_queue(db, month)["rows"]
     queue_by_id = {row["id"]: row for row in queue}
@@ -903,37 +1468,42 @@ def create_print_batch(db: Session, segment_ids: list[int], month: str, operator
             continue  # 同一段同版本去重
         seen.add(sid)
         seg = repo.leaves.get_segment(db, sid)
-        if seg is None or not seg.active:
+        if seg is None or not seg.active or seg.merged_into:
             raise BizError(f"请假段 {sid} 不存在或已撤销/合并，不能作为新单")
         row = queue_by_id.get(sid)
         if row is None:
             # 不在当月待打队列（已印版本）时不入批次
+            problems = ["当前版本已打印、不在有效待打队列或无有效在籍工作日"]
             skipped.append({"segment_id": sid, "code": seg.code,
-                            "problems": ["当前版本已打印或不与该月相交"]})
+                            "problems": problems, "reason": "、".join(problems)})
             continue
-        if not row["valid"]:
-            skipped.append({"segment_id": sid, "code": seg.code, "problems": row["problems"]})
+        # 建批前再次以统一 _note_problems 判定，避免依赖缓存队列状态
+        payload = _paper_payload(db, seg)
+        problems = _note_problems(seg, payload)
+        if problems:
+            skipped.append({"segment_id": sid, "code": seg.code,
+                            "problems": problems, "reason": "、".join(problems)})
             continue
-        chosen.append(seg)
+        selected_valid[sid] = seg
 
-    if not chosen:
-        raise BizError("所选请假条均不可打印：" +
-                       "；".join(f"{s['code']}：{'、'.join(s['problems'])}" for s in skipped))
+    # 按待打队列（名册顺序 + 开始日期）固定排序，前端传序不影响固化页清单
+    chosen_segs = [selected_valid[row["id"]] for row in queue if row["id"] in selected_valid]
+
+    if not chosen_segs:
+        raise BizError("所选请假条均不可打印（未创建批次）：" +
+                       "；".join(f"{s['code']}：{s['reason']}" for s in skipped))
 
     classroom = repo.basic.get_classroom(db)
+    epoch = classroom.demo_epoch if classroom else 1
     workdays = repo.basic.all_workdays(db)
     page_notes = []
-    for seg in chosen:
-        child = repo.basic.get_child(db, seg.child_id)
-        seg_days = cal.working_days_in_range(workdays, seg.start_date, seg.end_date)
-        payload = build_note_payload(
-            classroom.name if classroom else "", child.code, child.name,
-            seg.code, seg.receiver_teacher, seg.reason, seg.start_date, seg.end_date, seg.scope,
-            len(seg_days), seg.content_version,
-        )
+    for seg in chosen_segs:
+        payload = _paper_payload(db, seg, workdays, classroom)
+        uid = _ensure_segment_uid(seg, db)
         page_notes.append({
-            "segment_id": seg.id, "code": seg.code,
-            "content_version": seg.content_version, "payload": payload,
+            "id": seg.id, "segment_id": seg.id, "segment_uid": uid,
+            "code": seg.code, "content_version": seg.content_version,
+            "demo_epoch": epoch, "payload": payload,
         })
     pages = [page_notes[i:i + 3] for i in range(0, len(page_notes), 3)]
     pages_data = [
@@ -954,14 +1524,19 @@ def create_print_batch(db: Session, segment_ids: list[int], month: str, operator
 
 def _batch_view(db: Session, batch: PrintBatch, skipped: list[dict] | None = None) -> dict:
     pages_data = json.loads(batch.pages_json or "[]")
+    excluded = list(skipped or [])
     return {
         "id": batch.id,
         "month": batch.month,
         "created_at": batch.created_at.isoformat(sep=" ", timespec="seconds") if batch.created_at else "",
         "created_by": batch.created_by,
         "status": batch.status,
+        # 固化分页清单：预览、实际打印、确认、历史与补打均以此为准
         "pages": pages_data,
-        "skipped": skipped or [],
+        "page_count": len(pages_data),
+        "total_notes": sum(len(p.get("notes", [])) for p in pages_data),
+        "skipped": excluded,
+        "excluded": excluded,
         # 确认令牌：按页确认时必须原样携带（演示重置后旧令牌失效）
         "confirm_token": batch.confirm_token,
         "demo_epoch": batch.demo_epoch,
@@ -970,76 +1545,137 @@ def _batch_view(db: Session, batch: PrintBatch, skipped: list[dict] | None = Non
 
 def confirm_print_batch(db: Session, batch_id: int, results: list[dict], operator: str,
                         confirm_token: str = "") -> dict:
-    """按页确认打印结果：只有对应（且版本未变）的请假条变为已打印（P1/P2/P4）。
+    """按页确认打印结果：事务级防重 + 固化页清单 + 版本/身份防串改（R10-07/R10-09/R10-10）。
 
-    - 确认必须携带建批时返回的令牌：令牌缺失/不匹配的旧请求一律拒绝
-      （演示空间重置后批次编号被复用也不会误标新假条）；
-    - 重试同一页确认不重复记录；
-    - 同一版本已成功的结果不能倒退：迟到失败只留物理记录，不改状态、不重新入队；
-    - 预览旧版本后段已更正时，不能拿旧确认把新版标成已印。
+    - 令牌缺失/不匹配、演示轮次不一致、旧库无令牌批次一律 400；
+    - 页确认认领通过 print_batch_page_confirmations 唯一约束 + INSERT OR IGNORE 在数据库层原子完成，
+      不依赖进程内存判断；并发同页同结果只有一个请求抢到（applied），另一个 200 且 applied=[]；
+    - 抢到认领后持有 SQLite 写锁期间重读最新 pages_json（Core 直读），更新后用 Core UPDATE 落库，
+      不会以旧会话快照覆盖其他页刚提交的确认结果；
+    - 同一页允许先 failed 后 success；一旦成功，同批后续 success/failed 均跳过且不改状态；
+    - 跨批次：已成功的版本不被迟到失败倒退（不重新入队）；不同批次合法打印历史均保留；
+    - 批次打印历史写入建批时固化的 payload 快照，绝不拿当前新版内容冒充旧版。
     """
-    batch = repo.leaves.get_batch(db, batch_id)
+    batch = repo.leaves.get_batch(db, batch_id)  # 每次请求只读取一次（兼容测试栅栏）
     if batch is None:
         raise BizError("打印批次不存在（或已随演示空间重置作废）")
-    if batch.confirm_token:
-        if not confirm_token:
-            raise BizError(
-                "缺少批次确认令牌：请携带建批时返回的令牌再确认"
-                "（旧请求/已作废批次一律拒绝）"
-            )
-        if confirm_token != batch.confirm_token:
-            raise BizError(
-                "批次确认令牌不匹配：该批次可能属于已重置的演示轮次，"
-                "请重新建立打印批次后再确认"
-            )
-    pages_data = json.loads(batch.pages_json or "[]")
-    if not pages_data:
-        raise BizError("该批次没有可确认的页")
-    by_page = {p["page"]: p for p in pages_data}
+    if not batch.confirm_token:
+        raise BizError("该打印批次缺少确认令牌（旧库批次或无令牌批次不可直接确认），请重新建立打印批次")
+    if not confirm_token or confirm_token != batch.confirm_token:
+        raise BizError(
+            "批次确认令牌缺失或不匹配：该批次可能属于已重置的演示轮次，"
+            "请重新建立打印批次后再确认"
+        )
+    current_epoch = _current_demo_epoch(db)
+    if batch.demo_epoch != current_epoch:
+        raise BizError("打印批次所属演示轮次已变化（已重置作废）：请重新建立打印批次后再确认")
 
-    applied, skipped = [], []
+    expected_token = batch.confirm_token
+    expected_epoch = int(batch.demo_epoch) if batch.demo_epoch is not None else 1
+
+    initial_pages = json.loads(batch.pages_json or "[]")
+    if not initial_pages:
+        raise BizError("该批次没有可确认的页")
+    valid_page_nos = {int(p["page"]) for p in initial_pages}
+
+    # 严格整体校验全部请求项（拒绝 bool/float/字符串/越界），任何非法项整单拒绝、零写入
+    validated: list[tuple[int, str]] = []
     for r in results:
-        page_no = int(r.get("page", 0))
+        if not isinstance(r, dict) or type(r.get("page")) is not int:  # type() 排除 bool 子类
+            raise BizError("页码必须为合法正整数（不接受小数、布尔值或字符串）")
+        page_no = r["page"]
         result = r.get("result")
-        if page_no not in by_page:
+        if page_no < 1 or page_no not in valid_page_nos:
             raise BizError(f"页码 {page_no} 不在该批次内")
         if result not in ("success", "failed"):
             raise BizError("打印结果必须为成功或部分失败")
+        validated.append((page_no, result))
+
+    applied, skipped = [], []
+    final_pages, final_status = initial_pages, batch.status
+    verified_lock_batch = False
+
+    for page_no, result in validated:
+        claimed = repo.leaves.claim_page_confirmation(db, batch_id, page_no, result, operator)
+        if not verified_lock_batch:
+            # 首次 claim 已在本事务内取得 SQLite 写锁；用 Core 查询复核批次代次、令牌与轮次未被重置替换
+            row = db.execute(
+                select(PrintBatch.confirm_token, PrintBatch.demo_epoch)
+                .where(PrintBatch.id == batch_id)
+            ).one_or_none()
+            db_epoch = db.execute(
+                select(Classroom.demo_epoch).order_by(Classroom.id).limit(1)
+            ).scalar()
+            current_epoch_db = int(db_epoch) if db_epoch is not None else 1
+            if (row is None or row[0] != expected_token or row[0] != confirm_token
+                    or row[1] != expected_epoch or current_epoch_db != expected_epoch):
+                raise BizError(
+                    "打印批次已重置或确认令牌已失效（批次编号可能被新批次复用）："
+                    "本次旧确认已整体回滚，不能写入当前新批次，请重新建立打印批次"
+                )
+            verified_lock_batch = True
+        # 无论是否抢到，都读取当前事务可见的最新 DB 页状态
+        pages_data, status_now = repo.leaves.fresh_batch_state(db, batch_id)
+        by_page = {int(p["page"]): p for p in pages_data}
         page = by_page[page_no]
-        if page["result"] is not None:
-            skipped.append({"page": page_no, "result": page["result"]})  # 重试同一确认：不重复记录
+        final_pages, final_status = pages_data, status_now
+
+        already_done = (
+            page.get("result") == "success"
+            or (page.get("result") is not None and page.get("result") == result)
+        )
+        if not claimed or already_done:
+            if claimed and already_done:
+                # 例如并发/迟到的 failed 撞上已 success：撤回刚认领的行，不写记录、不改状态
+                repo.leaves.release_page_confirmation(db, batch_id, page_no, result)
+            skipped.append({"page": page_no, "result": page.get("result") or result})
+            db.flush()
             continue
+
         page["result"] = result
         applied.append({"page": page_no, "result": result,
-                       "notes": [n["code"] for n in page["notes"]]})
+                        "notes": [n["code"] for n in page["notes"]]})
         for n in page["notes"]:
             seg = repo.leaves.get_segment(db, n["segment_id"])
             if seg is None:
                 continue
+            note_uid = n.get("segment_uid")
+            if note_uid and seg.segment_uid != note_uid:
+                # 页内固化的段实例身份与当前 id 不符（如旧库残留批次指向复用 id）：不写新段
+                continue
+            note_epoch = n.get("demo_epoch", expected_epoch)
             payload = n.get("payload") or {}
+            version_same = (
+                n["content_version"] == seg.content_version
+                and note_epoch == current_epoch
+                and expected_epoch == current_epoch
+            )
+            seg_child = repo.basic.get_child(db, seg.child_id)
+            seg_has_effective_days = bool(effective_leave_days(db, seg, None, seg_child))
+            # 先查既有成功历史再写本次记录（Session autoflush=False 下语义明确）
+            already_success = any(
+                p.result == "success" and p.content_version == n["content_version"]
+                for p in repo.leaves.print_records_for(db, seg.id)
+            )
             db.add(PrintRecord(
                 segment_id=seg.id, printed_by=operator, pages=1,
                 result=result, content_version=n["content_version"],
                 content_json=json.dumps(payload, ensure_ascii=False, default=str),
                 note=f"批次 #{batch_id} 第 {page_no} 页",
             ))
-            if n["content_version"] == seg.content_version:
-                # 版本未变：随结果更新打印状态；版本已变只留物理打印记录，不改新版状态
-                already_success = any(
-                    p.result == "success" and p.content_version == n["content_version"]
-                    for p in repo.leaves.print_records_for(db, seg.id)
-                )
+            if version_same and seg.active and not seg.merged_into and seg_has_effective_days:
+                # 版本/身份未变：随结果更新当前版本状态；版本已变只留旧版物理记录，新版仍待打
                 if result == "success" or not already_success:
-                    # 已成功的结果不能被迟到的失败倒退，也不重新入队（P2）
                     seg.print_status = "printed" if result == "success" else "unprinted"
 
-    if all(p["result"] is not None for p in pages_data):
-        batch.status = "done"
-    batch.pages_json = json.dumps(pages_data, ensure_ascii=False, default=str)
-    db.flush()
-    # 补打不增请假段或退费：批次确认只影响打印状态
-    return {"ok": True, "id": batch_id, "status": batch.status,
-            "applied": applied, "already_confirmed": skipped}
+        final_status = "done" if all(p.get("result") is not None for p in pages_data) else "pending"
+        repo.leaves.save_batch_pages(db, batch_id, pages_data, final_status)
+        final_pages = pages_data
+        db.flush()
+
+    # 补打不增请假段或退费：批次确认只影响打印状态；响应附带最新固化页清单供前端同步
+    return {"ok": True, "id": batch_id, "status": final_status,
+            "applied": applied, "already_confirmed": skipped, "pages": final_pages}
 
 
 def _mentions_month(payload, month: str) -> bool:

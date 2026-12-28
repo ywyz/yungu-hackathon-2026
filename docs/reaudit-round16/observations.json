@@ -1,0 +1,311 @@
+{
+  "release": "youjian-mingtian-r16-20261228",
+  "reference_commit": "069e37412215f3b0a017179250fe9d6313c83052",
+  "source": "local working tree, including uncommitted fixes",
+  "delegation": {
+    "meal": {
+      "model": "opencode-go/deepseek-v4.1-flash#max",
+      "exit": 0,
+      "candidate_tests": 14,
+      "candidate_hash": "943d197fc47da22d8d52cbc0b5ba6a26ffe84a5cbe679609f2f62a96d9d9acf3",
+      "additional_failures_fixed_by_reviewer": [
+        "restore_9_then_reopen_4",
+        "restore_2_then_reopen_4"
+      ]
+    },
+    "sickness": {
+      "command_code": [
+        {
+          "model": "z-ai/glm-5.3-flash",
+          "retries": 7,
+          "error": "Error: The API server encountered an error. Please try again later."
+        },
+        {
+          "model": "z-ai/glm-5.3-flash",
+          "retries": 7,
+          "error": "Error: The API server encountered an error. Please try again later."
+        },
+        {
+          "model": "z-ai/glm-5.3-flash",
+          "retries": 7,
+          "error": "Error: The API server encountered an error. Please try again later."
+        },
+        {
+          "model": "z-ai/glm-5.3-flash",
+          "retries": 7,
+          "error": "Error: The API server encountered an error. Please try again later."
+        }
+      ],
+      "implementation": "Codex",
+      "new_regressions": 2
+    }
+  },
+  "sha256_before": {
+    "backend/app/classroom/services/leave_service.py": "1c9499c5b73943bc8ffff575474ef365468a7bc97e8fe80e91e0d1dd80e03589",
+    "backend/tests/test_round16_meal.py": null,
+    "backend/app/classroom/services/sickness_service.py": "50970831d07a3fe47072f24fa07af2ecc91d48c32a2d003ff0149c660236aa5c",
+    "backend/app/classroom/repositories/sickness.py": "165b11c9133f489507276ed66262550b481c17bc9dc00052da63f6be782cf6ac",
+    "backend/tests/test_round16_sickness.py": null
+  },
+  "sha256_frozen": {
+    "backend/app/classroom/services/leave_service.py": "efd3557e09f618c031a8a18868fd8690af4594c7ecec134c7a8d2bd34582bb2e",
+    "backend/tests/test_round16_meal.py": "0ef22717dccaf6509a4c8bc53b389605b21222076bbf30d744382e3e7802fe9d",
+    "backend/app/classroom/services/sickness_service.py": "ef3ee2db8d518b37aca0094d3b7875c12c7529278afe46d4fccb30aa61b5e5ff",
+    "backend/app/classroom/repositories/sickness.py": "07c581bc1d281f5b8ba5db2865c75b23b86a4d168b24c5650d5981ad0583cba8",
+    "backend/tests/test_round16_sickness.py": "8f11cb0494e5b6f89313a9c0ac446b2a0e7ca7b4cb74022b3e7160ad8124cf48"
+  },
+  "pytest": {
+    "summary": "288 passed, 82 warnings in 1411.03s",
+    "original": 270,
+    "new_meal": 16,
+    "new_sickness": 2,
+    "skipped": 0
+  },
+  "frontend": {
+    "typecheck": "passed",
+    "build": "passed",
+    "all_bytes_match": true,
+    "dist_files": 16
+  },
+  "browser": {
+    "13": {
+      "r13_6_stale_batch_stops_no_window_print_no_silent_replace": true,
+      "r13_6_rebuilt_batch_prints_latest_15_days": true,
+      "r13_6_legal_print_history_preserved_and_reprint_ok": true,
+      "r13_1_meal_08_print_layer_30yuan_dates": true,
+      "r13_5_closed_midday_ui_rows_and_pending_consistent": true
+    },
+    "14": {
+      "r14_1_ui_print_layers_07_08_10_restored_20yuan_two_notes": true,
+      "r14_2_roster_ui_toggle_afterschool_pending_and_restore_no_dup_ledger": true,
+      "r14_3_ui_click_valid_row_return_with_closed_sibling_uncontacted": true,
+      "r14_3_ui_click_valid_row_return_with_closed_sibling_contacted": true,
+      "r14_3_ui_stale_dialog_rejected_then_fresh_row_return_ok": true,
+      "r14_4_ui_exception_reason_first_revised_reconfirm_and_blank_fill": true
+    },
+    "15": {
+      "r15_browser_meal_original": true,
+      "r15_browser_meal_calendar_first": true,
+      "r15_browser_meal_extend": true,
+      "r15_browser_meal_restore_day": true,
+      "r15_browser_meal_change_type": true,
+      "r15_browser_return_restore_midday_contacted": true,
+      "r15_browser_return_restore_midday_uncontacted": true
+    }
+  },
+  "first_parallel_attempt": {
+    "r13": "batch dialog unavailable",
+    "r14": [
+      "r14_2_roster_ui_toggle_afterschool_pending_and_restore_no_dup_ledger",
+      "r14_4_ui_exception_reason_first_revised_reconfirm_and_blank_fill"
+    ],
+    "review15": "return button click failed",
+    "repeated_serially_on_same_application": "passed"
+  },
+  "independent": {
+    "13": {
+      "cases": [
+        "two_leaves",
+        "explicit_return",
+        "different_types",
+        "uncontacted",
+        "contacted",
+        "afterschool_paid",
+        "afterschool_enrolled",
+        "reason_FIRST",
+        "reason_empty",
+        "corrected_target"
+      ],
+      "value_errors": 0
+    },
+    "14": {
+      "cases": [
+        "original",
+        "calendar_first",
+        "extend",
+        "restore_day",
+        "change_type",
+        "contacted",
+        "uncontacted"
+      ],
+      "value_errors": 0
+    },
+    "15": {
+      "before_failed": [
+        "split_first_calendar_first",
+        "daily_calendar_first",
+        "no_call",
+        "prior_call"
+      ],
+      "after_passed": [
+        "pairs_leave_first",
+        "pairs_calendar_first",
+        "split_first_leave_first",
+        "split_first_calendar_first",
+        "split_last_leave_first",
+        "split_last_calendar_first",
+        "daily_leave_first",
+        "daily_calendar_first",
+        "no_call",
+        "prior_call"
+      ],
+      "refund_cents_keys": [
+        "before_restored",
+        "fixed_closed",
+        "fixed_restored"
+      ],
+      "refund_cents": {
+        "pairs_leave_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "pairs_calendar_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "split_first_leave_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "split_first_calendar_first": [
+          4000,
+          3000,
+          2000
+        ],
+        "split_last_leave_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "split_last_calendar_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "daily_leave_first": [
+          2000,
+          3000,
+          2000
+        ],
+        "daily_calendar_first": [
+          4000,
+          3000,
+          2000
+        ]
+      },
+      "new_followup_checks": {
+        "no_call": {
+          "rows": [
+            [
+              "2026-09-23",
+              21,
+              "returned",
+              false
+            ],
+            [
+              "2026-09-24",
+              21,
+              "returned",
+              false
+            ],
+            [
+              "2026-09-25",
+              24,
+              "tracking",
+              false
+            ]
+          ],
+          "home_pending": [
+            "K01",
+            "K02",
+            "K03"
+          ],
+          "report_pending": [
+            "K01",
+            "K02",
+            "K03"
+          ]
+        },
+        "prior_call": {
+          "rows": [
+            [
+              "2026-09-23",
+              27,
+              "returned",
+              false
+            ],
+            [
+              "2026-09-24",
+              27,
+              "returned",
+              false
+            ],
+            [
+              "2026-09-25",
+              30,
+              "tracking",
+              false
+            ]
+          ],
+          "home_pending": [
+            "K01",
+            "K02",
+            "K03"
+          ],
+          "report_pending": [
+            "K01",
+            "K02",
+            "K03"
+          ]
+        }
+      }
+    }
+  },
+  "consecutive_reopen": [
+    {
+      "cycle": 1,
+      "row": 3,
+      "event": 3,
+      "all_contacts": 1,
+      "current_contacts": 1
+    },
+    {
+      "cycle": 2,
+      "row": 3,
+      "event": 4,
+      "all_contacts": 2,
+      "current_contacts": 1
+    },
+    {
+      "cycle": 3,
+      "row": 3,
+      "event": 5,
+      "all_contacts": 3,
+      "current_contacts": 1
+    }
+  ],
+  "fixture": "demo.json, isolated new SQLite databases",
+  "archive_check": {
+    "app_files": 185,
+    "verified_dist_files": 16,
+    "health": true,
+    "routes": [
+      "children",
+      "overview",
+      "refunds",
+      "sickness",
+      "reports/08",
+      "reports/11"
+    ]
+  },
+  "limits": [
+    "no physical printing",
+    "no real data",
+    "no new machine install",
+    "no target-system integration",
+    "no remote changes"
+  ]
+}

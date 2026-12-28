@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
+from app.classroom.db import begin_write_transaction
 from app.classroom.models import AttendanceRecord, DayConfirmation
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.rules.stats_rules import classify_child_day, has_sick
@@ -94,10 +95,13 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
     child = repo.basic.get_child(db, payload["child_id"])
     if child is None:
         raise BizError("幼儿不存在")
-    if child.status != "active":
-        raise BizError("该幼儿当前不在园")
-    if child.enroll_date and child.enroll_date > d:
-        raise BizError(f"{cal.fmt_date(d)} 该幼儿尚未入园（入园日期 {cal.fmt_date(child.enroll_date)}）")
+    # 统一按考勤实际发生日期判断有效班籍（与应到名单 roster_on / child_valid_on 一致）
+    if not repo.basic.child_valid_on(db, child, d):
+        if child.enroll_date and child.enroll_date > d:
+            raise BizError(f"{cal.fmt_date(d)} 该幼儿尚未入园（入园日期 {cal.fmt_date(child.enroll_date)}）")
+        raise BizError(
+            f"{cal.fmt_date(d)} 不在该幼儿有效班籍内（离园/转班生效日期及之后按已有班籍规则排除）"
+        )
     scope = payload.get("scope", "full")
     if scope not in ("full", "am", "pm"):
         raise BizError("考勤时段不合法")
@@ -124,8 +128,11 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
                 pm = "sick"
                 am = am if am is not None else "pending"
             leave_service._set_attendance(db, child.id, d, am, pm, operator, "病缺登记（无申请依据）")
-            if d <= leave_service._focus_date(db):
-                sickness_service.ensure_followups(db, child.id, [d], "", reason)
+            # 未确认的未来预登记不提前派待办；但已确认的实际考勤日（即使晚于聚焦日）必须立即建立跟进
+            confirmed = repo.basic.get_day_confirmation(db, d) is not None
+            if d <= leave_service._focus_date(db) or confirmed:
+                sickness_service.ensure_followups(db, child.id, [d], "", reason, explicit_reason=True)
+                sickness_service.refresh_return_status(db, child.id)
             db.flush()
             # 原业务更新与流水同一事务：考勤变化引起的退费差额即时入账，重复提交不重复记账
             after = refund_service.child_amounts(db, month)
@@ -145,12 +152,36 @@ def register_exception(db: Session, payload: dict, operator: str) -> dict:
     return {"segment_code": seg.code, "day": day_view(db, d)}
 
 
+def _ensure_confirmed_day_followups(db: Session, d: date, children: list) -> None:
+    """按已确认日的实际病缺考勤补齐逐日跟进（幂等，不补造假条、不改晚托）。"""
+    segments = repo.leaves.active_segments(db)
+    for c in children:
+        rec = repo.basic.record_for(db, c.id, d)
+        if rec is None or "sick" not in (rec.am_status, rec.pm_status):
+            continue
+        covering = next((s for s in segments
+                         if s.child_id == c.id and s.leave_type == "sick"
+                         and s.start_date <= d <= s.end_date), None)
+        sickness_service.ensure_followups(
+            db, c.id, [d], covering.code if covering else "",
+            covering.reason if covering else "")
+    for c in children:
+        sickness_service.refresh_return_status(db, c.id)
+
+
 def confirm_rest(db: Session, d: date, operator: str) -> dict:
+    # 写事务保护：在读取确认状态前获得 SQLite 写锁，覆盖考勤、确认、病缺跟进、退费差额与基准同事务提交
+    db.expire_all()
+    begin_write_transaction(db)
     if d not in repo.basic.all_workdays(db):
         raise BizError(f"{cal.fmt_date(d)} 不是工作日")
     if repo.basic.get_day_confirmation(db, d) is not None:
-        # 重复点击不产生重复记录
+        # 重复点击/并发后到请求读到已确认：遵循 already_confirmed 语义且不重复生成流水
+        _ensure_confirmed_day_followups(db, d, _enrolled_children(db, d))
+        db.flush()
         return {"day": day_view(db, d), "already_confirmed": True}
+    month = d.strftime("%Y-%m")
+    before = refund_service.child_amounts(db, month)
     children = _enrolled_children(db, d)
     recs = {r.child_id: r for r in repo.basic.records_for_date(db, d)}
     segments = repo.leaves.active_segments(db)
@@ -171,23 +202,14 @@ def confirm_rest(db: Session, d: date, operator: str) -> dict:
             rec.pm_status = "present"
     db.add(DayConfirmation(date=d, confirmed_at=datetime.now(), confirmed_by=operator))
     db.flush()
-    # 确认到实际病缺（按计划落地或例外登记）后生成逐日跟进；
-    # 无申请依据的病缺（考勤例外登记）也进入跟进，不生成假条
-    segments = repo.leaves.active_segments(db)
-    for c in children:
-        rec = repo.basic.record_for(db, c.id, d)
-        if rec is None or "sick" not in (rec.am_status, rec.pm_status):
-            continue
-        if repo.sickness.followup_on(db, c.id, d) is not None:
-            continue
-        covering = next((s for s in segments
-                         if s.child_id == c.id and s.start_date <= d <= s.end_date), None)
-        sickness_service.ensure_followups(
-            db, c.id, [d], covering.code if covering else "",
-            covering.reason if covering else "")
-    # 实际返园自动结束病缺跟进
-    for c in children:
-        sickness_service.refresh_return_status(db, c.id)
+    # 确认到实际病缺（按计划落地或例外登记，含无申请依据）后生成逐日跟进；实际返园自动结束跟进
+    _ensure_confirmed_day_followups(db, d, children)
+    db.flush()
+    after = refund_service.child_amounts(db, month)
+    refund_service.log_refund_diffs(
+        db, month, before, after, "考勤确认",
+        f"{cal.fmt_date(d)} 确认其余幼儿出勤并核实实际病缺", operator or "林老师",
+    )
     db.flush()
     return {"day": day_view(db, d), "already_confirmed": False}
 

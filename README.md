@@ -1,5 +1,9 @@
 # 幼见明天 · 幼儿园班级管理工作台
 
+**独立版 R16 已冻结 · 2026-12-28**
+
+[下载冻结包](https://github.com/ywyz/yungu-hackathon-2026/releases/download/youjian-mingtian-r16/youjian-mingtian-r16-20261228.zip) · [SHA-256 校验文件](https://github.com/ywyz/yungu-hackathon-2026/releases/download/youjian-mingtian-r16/youjian-mingtian-r16-20261228.zip.sha256) · [发布记录](docs/releases/youjian-mingtian-r16.md) · [验收报告](docs/reaudit-round16/README.md)
+
 **云谷教师黑客松设计稿 v0.6**
 
 班主任和配班教师共用一份名册。学籍、入园、缴费和医保按用途取数。每天只记白天考勤例外，一次确认其余出勤。确认因病缺勤后，老师可从当天名单直接登记电访和返园情况。晚托另由老师核定。月末生成请假明细，复核伙食费、保教费和晚托退费。

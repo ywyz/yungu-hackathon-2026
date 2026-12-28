@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.classroom.db import Base, SessionLocal, engine
+from app.classroom.db_migrate import upgrade_database_to_head
 from app.classroom.models import *  # noqa: F401,F403 — 注册全部模型
 from app.classroom.routers import api_router
 from app.classroom.services import demo_service
@@ -23,12 +24,16 @@ FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 def _ensure_schema_and_seed() -> None:
-    Base.metadata.create_all(engine)
+    # 统一走 Alembic 迁移到 head；仅当全部业务表确实为空时载入演示样例。
+    # 缺班级但有残留业务数据时保留现场并明确报错，绝不调用 reset 覆盖历史。
+    upgrade_database_to_head(engine)
     with SessionLocal() as db:
-        from app.classroom import repositories as repo
-        if repo.basic.get_classroom(db) is None:
-            demo_service.reset(db)
+        try:
+            demo_service.ensure_demo_seed(db, label=f"主数据库 {engine.url.database}")
             db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
 
 @asynccontextmanager

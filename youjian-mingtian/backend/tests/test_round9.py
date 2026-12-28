@@ -232,8 +232,10 @@ def test_p1_stale_single_confirm_rejected_and_latest_stays_queued(client):
     assert seg["content_version"] == v1 + 1
 
     # 回原页确认（携带旧版本 v1）：明确拒绝，不能把 v2 标为已印
+    n1 = client.get(f"/api/leaves/{seg['id']}/note").json()
+    bind = {"segment_uid": n1["segment_uid"], "demo_epoch": n1["demo_epoch"]}
     r = client.post(f"/api/leaves/{seg['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": v1})
+                    json={"pages": 1, "result": "success", "content_version": v1, **bind})
     assert r.status_code == 400, r.text
     assert "过期" in r.json()["detail"]
     seg = _seg(client, "LS-0003")
@@ -250,7 +252,7 @@ def test_p1_stale_single_confirm_rejected_and_latest_stays_queued(client):
 
     # 携带当前版本确认：成功
     r = client.post(f"/api/leaves/{seg['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": v1 + 1})
+                    json={"pages": 1, "result": "success", "content_version": v1 + 1, **bind})
     assert r.status_code == 200
     assert _seg(client, "LS-0003")["print_status"] == "printed"
 
@@ -490,7 +492,7 @@ def test_p4_migration_0007_token_and_epoch(tmp_path):
     con.close()
     assert "confirm_token" in pb_cols and "demo_epoch" in pb_cols
     assert "demo_epoch" in cls_cols
-    assert ver == "0007"
+    assert ver == "0008"
 
     # 含打印批次的 0006 合成旧库（含更正/电访/打印历史）升级
     legacy_db = tmp_path / "legacy0006.db"
@@ -602,8 +604,11 @@ def test_d1_visitor_roster_sickness_print_isolation(monkeypatch, client):
     assert all(row["code"] != "LS-0003" for row in qa)
     assert any(row["code"] == "LS-0003" for row in qb)
 
-    # 无访客头（单人模式主体）与非法访客标识
+    # 多人模式下无访客头不得回落主库（R10-15），携带合法头正常返回；非法标识拒绝
     r = client.get("/api/meta")
+    assert r.status_code == 400
+    assert "演示空间初始化失败" in r.json()["detail"]
+    r = client.get("/api/meta", headers=ha)
     assert r.status_code == 200
     assert r.json()["visitor_mode"] is True
     r = client.get("/api/meta", headers={"X-YJM-Visitor": "../hack"})

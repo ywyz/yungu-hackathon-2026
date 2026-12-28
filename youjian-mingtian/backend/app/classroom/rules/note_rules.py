@@ -5,6 +5,9 @@ from datetime import date
 
 from app.classroom.rules.calendar_rules import fmt_date, natural_day_before
 
+# 请假条版面原因长度上限（与前端 print.ts 的 REASON_MAX 一致）：超长须拦截，不静默截字
+REASON_MAX = 50
+
 
 def _cn(d: date) -> str:
     """教师习惯的日期表达：9月25日。"""
@@ -31,7 +34,7 @@ def build_note_payload(classroom_name: str, child_code: str, child_name: str,
         scope_text = ""
     else:
         half = "上午" if scope == "am" else "下午"
-        days_text = "0.5"
+        days_text = "0.5" if seg_days_count > 0 else "0"
         range_text = f"{_cn(start_date)}（{half}）"
         scope_text = half
 

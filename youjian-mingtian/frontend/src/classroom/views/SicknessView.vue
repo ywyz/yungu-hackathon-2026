@@ -8,7 +8,7 @@
         <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
           start-placeholder="开始日期" end-placeholder="结束日期" style="width: 260px;" @change="load" />
         <el-button @click="setMonth">本月（演示月）</el-button>
-        <el-button @click="printVisible = true" :disabled="!rows.length || loadingSick">
+        <el-button @click="openPrintPreview" :disabled="!printRows.length || loadingSick || !validRange">
           打印预览（A4 横向）</el-button>
       </div>
       <div class="stat-row" style="margin-top: 12px;" v-if="stats">
@@ -47,11 +47,11 @@
         </el-table-column>
         <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="primary" plain @click="openContact(row)">
+            <el-button size="small" type="primary" plain :disabled="row.status === 'corrected' || row.in_formal_report === false || loadingSick" @click="openContact(row)">
               {{ row.contact_count ? "再次联系" : "联系家长" }}
             </el-button>
-            <el-button size="small" @click="viewHistory(row)">联系记录</el-button>
-            <el-button size="small" type="success" plain :disabled="row.status === 'returned'"
+            <el-button size="small" :disabled="loadingSick" @click="viewHistory(row)">联系记录</el-button>
+            <el-button size="small" type="success" plain :disabled="row.status !== 'tracking' || loadingSick"
               @click="confirmReturn(row)">返园</el-button>
           </template>
         </el-table-column>
@@ -59,7 +59,7 @@
       <p class="table-note">同一幼儿同一天只生成一行；连续病缺归为同一事件；同日多次联系保留全部经过。</p>
     </div>
 
-    <el-dialog v-model="contactVisible" title="登记家长联系" width="480px">
+    <el-dialog v-model="contactVisible" title="登记家长联系" width="480px" :before-close="onContactBeforeClose">
       <p style="margin-top: 0;">{{ contactTarget?.child_name }} · {{ contactTarget?.date }} · 第 {{ (contactTarget?.contact_count ?? 0) + 1 }} 次联系</p>
       <el-form label-width="110px">
         <el-form-item label="本次电访老师">
@@ -94,12 +94,12 @@
       <el-alert v-if="contactForm.outcome === 'not_connected'" type="info" :closable="false"
         title="未接通时不能填写家长姓名、就医情况或目前状况；J 记录电访老师、K 记录备注" />
       <template #footer>
-        <el-button @click="contactVisible = false">取消</el-button>
+        <el-button @click="closeContactDialog">取消</el-button>
         <el-button type="primary" :loading="submitting" :disabled="submitting" @click="submitContact">保存联系记录</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="historyVisible" title="联系记录（保留全部经过）" width="560px">
+    <el-dialog v-model="historyVisible" title="联系记录（保留全部经过）" width="560px" :before-close="onHistoryBeforeClose">
       <el-table :data="historyRows" size="small">
         <el-table-column prop="occurred_at" label="时间" width="150" />
         <el-table-column label="结果" width="80">
@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { get, post } from "../api/client";
 import type { ContactLogRow, SicknessList, SicknessRow } from "../types";
@@ -158,9 +158,12 @@ const printVisible = ref(false);
 // 加载状态与请求序号：迟到响应按所属请求丢弃，失败/清空不沿用旧名单（U2）
 const loadingSick = ref(false);
 let loadSeq = 0;
+// 联系登记与联系记录弹窗共用的会话序号：区间清空/切换、换行、关闭窗口即递增作废在途请求
+let contactSeq = 0;
 
 // 11 号表不列已更正（改为事假等）的行；模块列表保留可回看
-const printRows = computed(() => rows.value.filter((r) => r.status !== "corrected"));
+const printRows = computed(() => rows.value.filter((r) => r.status !== "corrected" && r.in_formal_report !== false));
+const validRange = computed(() => Boolean(range.value?.[0] && range.value?.[1] && range.value[0] <= range.value[1]));
 
 const contactForm = ref({
   outcome: "connected" as "connected" | "not_connected",
@@ -169,27 +172,62 @@ const contactForm = ref({
 });
 const submitting = ref(false);
 
+function invalidateContactDialogs(): void {
+  contactSeq += 1;
+  contactVisible.value = false;
+  historyVisible.value = false;
+  contactTarget.value = null;
+  submitting.value = false;
+}
+
+function closeContactDialog(): void {
+  invalidateContactDialogs();
+}
+
+function onContactBeforeClose(done: () => void): void {
+  invalidateContactDialogs();
+  done();
+}
+
+function onHistoryBeforeClose(done: () => void): void {
+  contactSeq += 1;
+  done();
+}
+
+function clearSicknessView(): void {
+  rows.value = [];
+  stats.value = null;
+  loadingSick.value = false;
+  invalidateContactDialogs();
+  printVisible.value = false;
+}
+
 async function load(): Promise<void> {
-  // 区间被清空：不发起查询，同时清掉旧名单（不得沿用）
-  if (!range.value?.[0] || !range.value[1]) {
-    rows.value = [];
-    stats.value = null;
+  // 先递增序号作废一切在途请求（包括清空区间），再清理旧名单与操作目标
+  const seq = ++loadSeq;
+  const from = range.value?.[0] ?? "";
+  const to = range.value?.[1] ?? "";
+  clearSicknessView();
+  if (!from || !to) {
+    // 半区间也不查询（后端返回 400），界面明确给出区间提示
+    if (from || to) ElMessage.warning("请完整选择开始与结束日期");
     return;
   }
-  const seq = ++loadSeq;
+  if (from > to) {
+    ElMessage.warning("开始日期不能晚于结束日期");
+    return;
+  }
   loadingSick.value = true;
   try {
     const data = await get<SicknessList>(
-      `/sickness?date_from=${range.value[0]}&date_to=${range.value[1]}`,
+      `/sickness?date_from=${from}&date_to=${to}`,
     );
-    if (seq !== loadSeq) return; // 迟到响应：丢弃，不覆盖新请求的结果
+    if (seq !== loadSeq || range.value?.[0] !== from || range.value?.[1] !== to) return;
     rows.value = data.rows;
     stats.value = data.stats;
   } catch (e) {
     if (seq !== loadSeq) return;
-    // 加载失败：清空旧名单，不沿用
-    rows.value = [];
-    stats.value = null;
+    clearSicknessView();
     ElMessage.error(`病缺数据加载失败：${(e as Error).message}`);
   } finally {
     if (seq === loadSeq) loadingSick.value = false;
@@ -206,8 +244,29 @@ function setMonth(): void {
   void load();
 }
 
+function rowInCurrentRange(row: SicknessRow): boolean {
+  return !loadingSick.value && validRange.value
+    && rows.value.some((r) => r.id === row.id && r.date === row.date)
+    && row.date >= range.value![0] && row.date <= range.value![1];
+}
+
 function openContact(row: SicknessRow): void {
-  contactTarget.value = row;
+  if (row.status === "corrected") {
+    ElMessage.warning("已更正记录仅可查看历史联系记录，不能新增电访");
+    return;
+  }
+  if (row.in_formal_report === false) {
+    ElMessage.warning("该行当日已休园、不在有效班籍或已无实际病缺，不能新增电访");
+    return;
+  }
+  if (!rowInCurrentRange(row)) {
+    ElMessage.warning("该行已不属于当前有效查询区间，请重新加载后再操作");
+    return;
+  }
+  contactSeq += 1;
+  historyVisible.value = false;
+  submitting.value = false;
+  contactTarget.value = { ...row };
   contactForm.value = {
     outcome: "connected", teacher: store.meta?.teacher_name || "林老师",
     parent_name: "", medical_status: "", condition: "", next_reminder: "", note: "",
@@ -218,47 +277,105 @@ function openContact(row: SicknessRow): void {
 }
 
 async function submitContact(): Promise<void> {
-  if (!contactTarget.value) return;
+  const target = contactTarget.value;
+  if (!target || submitting.value) return;
+  if (target.status === "corrected") {
+    invalidateContactDialogs();
+    ElMessage.warning("已更正记录仅可查看历史联系记录，不能新增电访");
+    return;
+  }
+  if (!rowInCurrentRange(target)) {
+    ElMessage.warning("该行已不属于当前有效查询区间，请重新加载后再操作");
+    return;
+  }
   if (!contactForm.value.teacher.trim()) {
     ElMessage.warning("请确认本次实际电访的老师姓名");
     return;
   }
-  if (submitting.value) return; // 防连点
+  const seq = contactSeq;
+  // 冻结弹窗打开时的目标身份（幼儿、日期、事件、演示轮次），提交时后端复核有效归属
+  const payload = {
+    ...contactForm.value,
+    child_id: target.child_id,
+    date: target.date,
+    event_id: target.event_id,
+    demo_epoch: target.demo_epoch ?? null,
+  };
   submitting.value = true;
   try {
-    await post(`/sickness/${contactTarget.value.id}/contact`, contactForm.value);
+    await post(`/sickness/${target.id}/contact`, payload);
+    if (seq !== contactSeq) return; // 旧请求返回时弹窗已关/区间已变/已开新目标，不干扰新窗口
     ElMessage.success("联系记录已保存");
-    contactVisible.value = false;
     await load();
   } catch (e) {
-    ElMessage.error((e as Error).message);
+    if (seq !== contactSeq) return; // 迟到失败不弹旧窗口的错误提示
+    // 目标失效/跨轮次/更正后提交被拒：立即作废旧弹窗与旧目标并刷新列表
+    const message = (e as Error).message;
+    invalidateContactDialogs();
+    ElMessage.error(message);
+    await load();
   } finally {
-    submitting.value = false;
+    if (seq === contactSeq) submitting.value = false;
   }
 }
 
 async function viewHistory(row: SicknessRow): Promise<void> {
-  const data = await get<{ rows: ContactLogRow[] }>(`/sickness/${row.id}/contacts`);
-  historyRows.value = data.rows;
-  historyVisible.value = true;
+  const seq = ++contactSeq;
+  const id = row.id;
+  try {
+    const data = await get<{ rows: ContactLogRow[] }>(`/sickness/${id}/contacts`);
+    if (seq !== contactSeq) return; // 日期清空/切换/换对象/手动关闭后一律丢弃
+    if (!range.value?.[0] || !range.value?.[1] || range.value[0] > range.value[1]) return;
+    if (row.date < range.value[0] || row.date > range.value[1]) return;
+    if (!rows.value.some((r) => r.id === id && r.date === row.date)) return;
+    historyRows.value = data.rows;
+    historyVisible.value = true;
+  } catch (e) {
+    if (seq !== contactSeq) return; // 旧请求失败不重开弹窗也不弹旧错误
+    ElMessage.error((e as Error).message);
+  }
 }
 
 async function confirmReturn(row: SicknessRow): Promise<void> {
-  await ElMessageBox.confirm(
-    `确认 ${row.child_name} 已实际返园？确认后结束该病缺事件的跟进。`,
-    "返园确认", { type: "warning", confirmButtonText: "确认返园", cancelButtonText: "取消" },
-  );
-  await post(`/sickness/event/${row.event_id}/return`);
-  ElMessage.success("已确认返园，跟进结束");
+  if (row.status !== "tracking") {
+    ElMessage.warning("仅仍处于跟进中的记录可执行返园，已更正记录仅保留历史查看");
+    return;
+  }
+  if (!rowInCurrentRange(row)) {
+    ElMessage.warning("该行已不属于当前有效查询区间，不能返园");
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认 ${row.child_name} 已实际返园？确认后结束该病缺事件的跟进。`,
+      "返园确认", { type: "warning", confirmButtonText: "确认返园", cancelButtonText: "取消" },
+    );
+  } catch {
+    return;
+  }
+  if (!rowInCurrentRange(row) || row.status !== "tracking") return;
+  try {
+    await post(`/sickness/event/${row.event_id}/return`, {
+      child_id: row.child_id, demo_epoch: row.demo_epoch ?? null,
+      followup_id: row.id, date: row.date,
+    });
+    ElMessage.success("已确认返园，跟进结束");
+  } catch (e) {
+    ElMessage.error(`${(e as Error).message}（旧返园操作已失效或未完成，已刷新当前列表）`);
+  }
   await load();
 }
 
+function openPrintPreview(): void {
+  if (!validRange.value || loadingSick.value || !printRows.value.length) return;
+  printVisible.value = true;
+}
+
 async function printCurrent(): Promise<void> {
-  if (loadingSick.value) {
-    ElMessage.info("数据加载中，暂不打印");
+  if (loadingSick.value || !validRange.value || !printRows.value.length) {
+    ElMessage.info("当前无有效区间的病缺数据可打印");
     return;
   }
-  if (!printRows.value.length) return; // 无数据不打印空表
   try {
     // 打印前实时取数，按当前所选区间（不是整月）；加载失败即中止，不打印旧数据
     await requestPrint(await sicknessPrintJobFromRange());
@@ -274,7 +391,16 @@ async function sicknessPrintJobFromRange() {
   return sicknessPrintJob(month, from, to);
 }
 
+// 覆盖编程式区间变更（未必触发 el-date-picker change）：区间内容变化即作废在途联系弹窗请求
+watch(() => [range.value?.[0] ?? "", range.value?.[1] ?? ""], (next, prev) => {
+  if (next[0] !== prev[0] || next[1] !== prev[1]) invalidateContactDialogs();
+});
+
 onMounted(() => {
   setMonth();
+});
+
+onBeforeUnmount(() => {
+  contactSeq += 1;
 });
 </script>

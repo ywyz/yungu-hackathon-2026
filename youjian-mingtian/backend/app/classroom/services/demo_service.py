@@ -23,6 +23,7 @@ from app.classroom.models import (
     RefundAdjustment,
     SicknessFollowup,
 )
+from app.classroom.models.leave import PrintBatchPageConfirmation
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.services import leave_service, sickness_service
 from app.classroom.services.errors import BizError
@@ -31,8 +32,9 @@ FIXTURE_PATH = Path(__file__).resolve().parents[4] / "fixtures" / "demo.json"
 
 
 def _wipe(db: Session) -> None:
-    # PrintBatch 一并清理（P4）：重置作废旧批次，旧确认不能再写入新假条或历史
-    for model in (ContactLog, SicknessFollowup, PrintBatch, PrintRecord, LeaveSegment,
+    # PrintBatch 及其页确认认领一并清理（P4/R10-10）：重置作废旧批次与认领，旧确认不能误标新假条
+    for model in (ContactLog, SicknessFollowup, PrintBatchPageConfirmation, PrintBatch,
+                  PrintRecord, LeaveSegment,
                   AttendanceRecord, DayConfirmation, RefundAdjustment, AfterschoolAssessment,
                   MonthConfig, AuditLog, CalendarDay, Child, Classroom):
         db.query(model).delete()
@@ -60,10 +62,59 @@ def _load_calendar(db: Session, entries: list[dict]) -> None:
     db.flush()
 
 
+def _business_table_counts(db: Session) -> dict[str, int]:
+    """统计除 alembic_version 外全部实际业务表的行数（含 ORM 之外可能存在的业务表）。"""
+    from sqlalchemy import text
+
+    rows = db.execute(text(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
+    )).fetchall()
+    counts: dict[str, int] = {}
+    for (table_name,) in rows:
+        safe_t = str(table_name).replace('"', '""')
+        counts[str(table_name)] = int(
+            db.execute(text(f'SELECT COUNT(*) FROM "{safe_t}"')).scalar() or 0
+        )
+    return counts
+
+
+def ensure_demo_seed(db: Session, label: str = "数据库") -> str:
+    """仅当数据库所有业务表确实全空时才载入初始演示数据。
+
+    - classrooms 已有行：直接视为已有空间，不 seed（返回 existing）；
+    - classrooms 为空但任一业务表有残留记录：绝不调用 reset 覆盖，明确报错并保留现场；
+    - 所有业务表全空（首次启动）：调用 demo_service.reset 载入演示数据（返回 seeded）。
+    用户主动调用 POST /demo/reset 的显式重置行为不受本函数限制。
+    """
+    from sqlalchemy import text
+
+    classroom_count = int(db.execute(
+        text("SELECT COUNT(*) FROM classrooms")
+    ).scalar() or 0)
+    if classroom_count > 0:
+        return "existing"
+    nonempty = {t: n for t, n in _business_table_counts(db).items() if n > 0}
+    if not nonempty:
+        reset(db)
+        db.flush()
+        return "seeded"
+    detail = "、".join(f"{t}({n}行)" for t, n in sorted(nonempty.items())[:8])
+    raise RuntimeError(
+        f"{label}缺少班级信息但仍有历史业务数据（{detail}），"
+        "已完整保留原数据并停止自动初始化演示数据；请先核查恢复班级信息后再启动，禁止自动重置覆盖"
+    )
+
+
 def reset(db: Session) -> dict:
+    from sqlalchemy import func
+
     # 演示轮次：重置前先取当前轮次，重建后自增（区分重置前后的批次与编号复用）
     prev_classroom = db.query(Classroom).first()
     prev_epoch = prev_classroom.demo_epoch if prev_classroom is not None else 1
+    # 病缺登记 id 与事件 event_id 跨轮次高水位：重建后显式抬升，旧页面按数字 ID 提交也找不到旧目标
+    prev_fu_max = int(db.query(func.max(SicknessFollowup.id)).scalar() or 0)
+    prev_ev_max = int(db.query(func.max(SicknessFollowup.event_id)).scalar() or 0)
     _wipe(db)
     data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
@@ -99,6 +150,7 @@ def reset(db: Session) -> dict:
             start_date=cal.parse_date(s["start"]), end_date=cal.parse_date(s["end"]),
             scope=s["scope"], receiver_teacher=classroom.teacher_name,
         )
+        # segment_uid 由模型默认生成（uuid4），每轮重置生成全新实例身份
         db.add(seg)
         segments.append(seg)
     db.flush()
@@ -149,6 +201,22 @@ def reset(db: Session) -> dict:
             assessed_by=classroom.teacher_name,
         ))
     db.flush()
+
+    # 种子的病缺行重编为高于上一轮最大值的 id / event_id（保持同事件分组一致）；
+    # 此后新增的跟进按 max+1 生成，永不复用重置前页面持有的旧数字编号。
+    seed_fus = db.query(SicknessFollowup).order_by(SicknessFollowup.id).all()
+    ev_map: dict[int, int] = {}
+    next_id = prev_fu_max + 1
+    next_ev = prev_ev_max + 1
+    for fu in seed_fus:
+        fu.id = next_id
+        next_id += 1
+        if fu.event_id not in ev_map:
+            ev_map[fu.event_id] = next_ev
+            next_ev += 1
+        fu.event_id = ev_map[fu.event_id]
+    if seed_fus:
+        db.flush()
     return {"ok": True, "children": len(children), "segments": len(segments)}
 
 

@@ -72,6 +72,10 @@ def prints(segment_id: int, db: Session = Depends(get_db)):
 
 @router.post("/{segment_id}/print")
 def confirm_print(segment_id: int, payload: PrintConfirmIn, db: Session = Depends(get_db)):
-    return leave_service.confirm_print(db, segment_id, payload.pages, payload.result,
-                                        payload.operator or "林老师", payload.note,
-                                        payload.content_version)
+    # segment_uid / demo_epoch 用 getattr 读取，主线程在 schemas 补齐字段后即可透传
+    return leave_service.confirm_print(
+        db, segment_id, payload.pages, payload.result,
+        payload.operator or "林老师", payload.note, payload.content_version,
+        segment_uid=getattr(payload, "segment_uid", None),
+        demo_epoch=getattr(payload, "demo_epoch", None),
+    )

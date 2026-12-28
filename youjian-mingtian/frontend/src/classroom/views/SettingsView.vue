@@ -51,8 +51,8 @@
           <el-input-number v-model="configForm.tier80" :min="1" :max="31" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :disabled="!canSave" @click="saveConfig">保存配置（自动记录退费调整流水）</el-button>
-          <span class="muted" style="margin-left: 8px;" v-if="!canSaveReason">{{ canSaveReason }}</span>
+          <el-button type="primary" :disabled="!canSave" :loading="savingConfig" @click="saveConfig">保存配置（自动记录退费调整流水）</el-button>
+          <span class="muted" style="margin-left: 8px;" v-if="canSaveReason">{{ canSaveReason }}</span>
         </el-form-item>
       </el-form>
       <el-alert v-if="tierConflict" type="warning" :closable="false"
@@ -108,12 +108,14 @@ const configForm = ref<{ mealYuan: number; careBaseYuan: number; afterschoolYuan
 // 表单数据所属月份（源月份）：响应乱序/迟到时旧月份数据不得写入新月份表单
 const formMonth = ref("");
 const loading = ref(false);
+const savingConfig = ref(false);
 const loadError = ref("");
 const tierConflict = ref(false);
 const conflictText = ref("");
 const classroomForm = ref({ name: "", teacher_name: "", semester: "", school_year: "", demo_focus_date: "" });
 
 const canSaveReason = computed((): string => {
+  if (savingConfig.value) return "正在保存配置，请勿重复提交";
   if (loading.value) return "配置加载中，暂不能保存";
   if (loadError.value) return "配置加载失败，请重新选择月份后再保存";
   if (configForm.value && formMonth.value && formMonth.value !== month.value) {
@@ -121,8 +123,10 @@ const canSaveReason = computed((): string => {
   }
   return "";
 });
-const canSave = computed(() => !loading.value && !loadError.value && formMonth.value === month.value
-  && configForm.value !== null);
+const canSave = computed(() => !loading.value && !savingConfig.value && !loadError.value && formMonth.value !== ""
+  && formMonth.value === month.value && configForm.value !== null);
+
+let loadSeq = 0;
 
 async function loadSettings(): Promise<void> {
   const data = await get<{
@@ -132,20 +136,21 @@ async function loadSettings(): Promise<void> {
 }
 
 async function loadConfig(): Promise<void> {
-  // 唯一的切月触发入口（watch(month)）；请求与响应都绑定发起时的月份，
-  // 迟到的旧响应按其所属月份接收或丢弃，不覆盖当前表单。
+  // 每次加载（含同月重复请求）分配递增请求序号，只有最后一次有效请求可写表单；
+  // 月配置与园历同批成功后才一起提交到界面，任一失败都清空并禁止保存。
   const wanted = month.value;
+  const seq = ++loadSeq;
   loading.value = true;
   loadError.value = "";
+  configForm.value = null;
+  formMonth.value = "";
+  calendarDays.value = [];
   try {
-    const cfg = await get<MonthConfig>(`/settings/month-config?month=${wanted}`);
-    if (cfg.month !== wanted) {
-      // 服务端返回月份与请求不符：丢弃，等待正确响应
-      return;
-    }
-    if (wanted !== month.value) {
-      return; // 响应到达时已切换到其他月份：迟到响应直接丢弃
-    }
+    const [cfg, cal] = await Promise.all([
+      get<MonthConfig>(`/settings/month-config?month=${wanted}`),
+      get<{ days: MonthViewDay[] }>(`/settings/calendar?month=${wanted}`),
+    ]);
+    if (seq !== loadSeq || wanted !== month.value || cfg.month !== wanted) return;
     const t50 = cfg.care_tiers.find((t) => t.ratio === 0.5);
     const t80 = cfg.care_tiers.find((t) => t.ratio === 0.8);
     configForm.value = {
@@ -156,19 +161,18 @@ async function loadConfig(): Promise<void> {
       tier50: t50?.min_days ?? 10,
       tier80: t80?.min_days ?? 15,
     };
+    calendarDays.value = cal.days;
     formMonth.value = wanted;
     checkConflict(cfg);
-    await loadCalendar(wanted);
   } catch (e) {
-    if (wanted === month.value) {
-      loadError.value = `月度配置加载失败：${(e as Error).message}`;
-      configForm.value = null;
-      formMonth.value = "";
-    }
+    if (seq !== loadSeq || wanted !== month.value) return;
+    loadError.value = `配置或园历加载失败：${(e as Error).message}`;
+    configForm.value = null;
+    formMonth.value = "";
+    calendarDays.value = [];
+    tierConflict.value = false;
   } finally {
-    if (wanted === month.value) {
-      loading.value = false;
-    }
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -184,20 +188,6 @@ function checkConflict(cfg: MonthConfig): void {
   conflictText.value = conflicts.join("；");
 }
 
-async function loadCalendar(wanted: string): Promise<void> {
-  try {
-    const data = await get<{ days: MonthViewDay[] }>(`/settings/calendar?month=${wanted}`);
-    if (wanted === month.value) {
-      calendarDays.value = data.days;
-    }
-  } catch (e) {
-    if (wanted === month.value) {
-      calendarDays.value = [];
-      ElMessage.error(`园历加载失败：${(e as Error).message}`);
-    }
-  }
-}
-
 async function saveClassroom(): Promise<void> {
   await put("/settings/classroom", classroomForm.value);
   ElMessage.success("班级信息已保存");
@@ -207,35 +197,47 @@ async function saveClassroom(): Promise<void> {
 function validateConfigForm(): string {
   const f = configForm.value;
   if (!f) return "配置未加载";
-  if (f.mealYuan === null || f.mealYuan === undefined || f.mealYuan < 0) return "伙食费日单价不能为空或为负";
-  if (f.careBaseYuan === null || f.careBaseYuan === undefined || f.careBaseYuan < 0) return "保教费月基数不能为空或为负";
-  if (f.afterschoolYuan === null || f.afterschoolYuan === undefined || f.afterschoolYuan < 0) return "晚托月费不能为空或为负";
+  const validYuan = (v: number | null | undefined): boolean =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0
+    && Number.isInteger(Math.round(v * 100)) && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (!validYuan(f.mealYuan)) return "伙食费日单价不能为空、为负或超过两位小数";
+  if (!validYuan(f.careBaseYuan)) return "保教费月基数不能为空、为负或超过两位小数";
+  if (!validYuan(f.afterschoolYuan)) return "晚托月费不能为空、为负或超过两位小数";
   if (f.workdays === null || f.workdays === undefined || f.workdays < 0 || !Number.isInteger(f.workdays)) {
-    return "当月工作日数不能为负数（0 表示零工作日，相关退费将标记不可计算）";
+    return "当月工作日数必须为 0-31 的整数（0 表示零工作日，相关退费将标记不可计算）";
   }
-  if (f.tier50 === null || f.tier50 === undefined || f.tier50 < 1) return "50% 档最低天数须为 1-31 的整数";
-  if (f.tier80 === null || f.tier80 === undefined || f.tier80 < 1) return "80% 档最低天数须为 1-31 的整数";
+  if (f.workdays > 31) return "当月工作日数不能超过 31 天";
+  if (!Number.isInteger(f.tier50) || f.tier50 < 1 || f.tier50 > 31) return "50% 档最低天数须为 1-31 的整数";
+  if (!Number.isInteger(f.tier80) || f.tier80 < 1 || f.tier80 > 31) return "80% 档最低天数须为 1-31 的整数";
   if (f.tier80 < f.tier50) return "80% 档最低天数不应低于 50% 档";
   if (f.workdays > 0 && f.tier50 > f.workdays) return "50% 档最低天数超过当月工作日数";
   return "";
 }
 
 async function saveConfig(): Promise<void> {
-  if (!configForm.value) return;
+  // 保存中禁止重复提交（处理函数与按钮双重门禁）；保存函数自身校验表单归属
+  if (savingConfig.value) return;
+  if (!canSave.value || !configForm.value || formMonth.value !== month.value) {
+    ElMessage.error(canSaveReason.value || "当前配置不可保存，请重新加载后再试");
+    return;
+  }
+  const saveMonth = formMonth.value;
   const problem = validateConfigForm();
   if (problem) {
     ElMessage.error(problem);
     return;
   }
+  const f = { ...configForm.value };
+  savingConfig.value = true;
   try {
-    await put(`/settings/month-config?month=${month.value}`, {
-      meal_rate_cents: Math.round(configForm.value.mealYuan * 100),
-      care_base_cents: Math.round(configForm.value.careBaseYuan * 100),
-      afterschool_fee_cents: Math.round(configForm.value.afterschoolYuan * 100),
-      workdays: configForm.value.workdays,
+    await put(`/settings/month-config?month=${saveMonth}`, {
+      meal_rate_cents: Math.round(f.mealYuan * 100),
+      care_base_cents: Math.round(f.careBaseYuan * 100),
+      afterschool_fee_cents: Math.round(f.afterschoolYuan * 100),
+      workdays: f.workdays,
       care_tiers: [
-        { ratio: 0.5, min_days: configForm.value.tier50 },
-        { ratio: 0.8, min_days: configForm.value.tier80 },
+        { ratio: 0.5, min_days: f.tier50 },
+        { ratio: 0.8, min_days: f.tier80 },
         { ratio: 1.0, min_days: null },
       ],
     });
@@ -244,13 +246,15 @@ async function saveConfig(): Promise<void> {
     notifyReload();
   } catch (e) {
     ElMessage.error((e as Error).message);
+  } finally {
+    savingConfig.value = false;
   }
 }
 
 async function toggleDay(row: MonthViewDay): Promise<void> {
   await put("/settings/calendar-day", { date: row.date, is_workday: !row.is_workday });
   ElMessage.success(`已将 ${row.date} 设为${row.is_workday ? "休园日" : "工作日"}`);
-  await loadCalendar(month.value);
+  await loadConfig();
 }
 
 async function resetDemo(): Promise<void> {

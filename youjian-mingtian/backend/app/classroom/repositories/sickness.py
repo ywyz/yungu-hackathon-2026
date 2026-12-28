@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, String, cast, func, select
 from sqlalchemy.orm import Session
 
-from app.classroom.models import ContactLog, SicknessFollowup
+from app.classroom.models import AuditLog, ContactLog, SicknessFollowup
+
+REOPEN_ENTITY = "sickness_reopened"
 
 
 def followup(db: Session, followup_id: int) -> SicknessFollowup | None:
@@ -42,16 +44,37 @@ def contact_by_submission(db: Session, followup_id: int, submission_id: str) -> 
     )
 
 
-def contacts_for(db: Session, followup_id: int) -> list[ContactLog]:
-    return list(db.scalars(
-        select(ContactLog).where(ContactLog.followup_id == followup_id).order_by(ContactLog.id)
-    ))
+def _current_contact():
+    """仅统计同一登记行最近一次重开后的电访，按递增编号区分同秒写入。"""
+    last_old_call = (
+        select(cast(AuditLog.after_json, Integer))
+        .where(AuditLog.entity == REOPEN_ENTITY,
+               AuditLog.entity_id == cast(ContactLog.followup_id, String))
+        .order_by(AuditLog.id.desc()).limit(1).correlate(ContactLog).scalar_subquery()
+    )
+    return ContactLog.id > func.coalesce(last_old_call, 0)
 
 
-def connected_count_in_event(db: Session, event_id: int) -> int:
-    return db.scalar(
-        select(func.count(ContactLog.id))
-        .where(ContactLog.followup_id.in_(
-            select(SicknessFollowup.id).where(SicknessFollowup.event_id == event_id)
-        ), ContactLog.outcome == "connected")
-    ) or 0
+def contacts_for(db: Session, followup_id: int, *, current_only: bool = False) -> list[ContactLog]:
+    stmt = select(ContactLog).where(ContactLog.followup_id == followup_id)
+    if current_only:
+        stmt = stmt.where(_current_contact())
+    return list(db.scalars(stmt.order_by(ContactLog.id)))
+
+
+def connected_count_in_event(db: Session, event_id: int,
+                             eligible_ids: set[int] | None = None) -> int:
+    """事件内已接通次数；提供 eligible_ids 时只统计当前有效病缺行上的接通记录。"""
+    stmt = select(func.count(ContactLog.id)).where(ContactLog.outcome == "connected", _current_contact())
+    if eligible_ids is not None:
+        if not eligible_ids:
+            return 0
+        stmt = stmt.where(ContactLog.followup_id.in_(eligible_ids))
+    else:
+        stmt = stmt.where(ContactLog.followup_id.in_(
+            select(SicknessFollowup.id).where(
+                SicknessFollowup.event_id == event_id,
+                SicknessFollowup.status != "corrected",
+            )
+        ))
+    return db.scalar(stmt) or 0

@@ -1,0 +1,1 @@
+import{T as e,g as n,t,x as r}from"./index-DGFEZ3pl.js";var i=r({__name:`LeaveNotePreview`,props:{pages:{}},setup(r){return(i,a)=>(e(),n(t,{pages:r.pages},null,8,[`pages`]))}});export{i as t};

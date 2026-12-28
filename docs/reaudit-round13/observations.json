@@ -1,0 +1,1407 @@
+{
+  "source": "069e37412215f3b0a017179250fe9d6313c83052 + R10-R13 working tree",
+  "snapshots": {
+    "backend/app": "eb8436468216995b94da93caf8583f3f0af8fe7228d15a65b4d2667aea917763",
+    "backend/tests": "6ef193fba210ee3628539186613c075cbca88c647e312353333daa6bad9482cb",
+    "backend/migrations": "a773cb337f1d4bb7839b3ce4a37c6ec8e2f859985227302fb8ea362896990761",
+    "frontend/src": "10f4475eec12706f233eca2c980b1a81bd5c1513164a6a91b404aa9804d0d851",
+    "frontend/dist": "9f62895864f6287e21f7a7936102f9515016f10bc0f25215a24882907ca4010b",
+    "fixtures": "3a483f067cc0156d4441d1120ef89e894309d6f2ba73227cb3fe3b3902d5829b"
+  },
+  "pytest": "252 passed, 82 warnings in 242.24s (0:04:02)",
+  "frontend": "typecheck passed, build passed, all 16 files byte identical",
+  "original_cases": {
+    "reuse": {
+      "old": [
+        "2026-09-25",
+        1,
+        6,
+        3
+      ],
+      "before": {
+        "rows": [
+          {
+            "date": "2026-10-09",
+            "event_id": 8,
+            "status": "tracking",
+            "reason": "NEW",
+            "connected": false
+          }
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "http": 400,
+      "after": {
+        "rows": [
+          {
+            "date": "2026-10-09",
+            "event_id": 8,
+            "status": "tracking",
+            "reason": "NEW",
+            "connected": false
+          }
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "closed": {
+      "in_form": false,
+      "http": 400,
+      "restored": {
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "event_id": 10,
+            "status": "tracking",
+            "reason": "身体不适",
+            "connected": false
+          }
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "workday_before": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-24",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-25",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "workday_after": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-25",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "workday_restored": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-24",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-25",
+          "event_id": 13,
+          "status": "tracking",
+          "reason": "test",
+          "connected": true
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "automatic": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 16,
+          "status": "returned",
+          "reason": "test",
+          "connected": false
+        },
+        {
+          "date": "2026-09-24",
+          "event_id": 16,
+          "status": "returned",
+          "reason": "test",
+          "connected": false
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "manual_before": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-24",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-25",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "manual_after": {
+      "rows": [
+        {
+          "date": "2026-09-23",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-24",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        },
+        {
+          "date": "2026-09-25",
+          "event_id": 19,
+          "status": "returned",
+          "reason": "test",
+          "connected": true
+        }
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "repeat_confirm": [
+      "NEW",
+      "NEW"
+    ],
+    "empty": {
+      "roster_days": 0,
+      "before": {
+        "total": 10526,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": []
+      },
+      "table04": [
+        "当月无有效班籍"
+      ],
+      "http": 400,
+      "after": {
+        "total": 10526,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": []
+      }
+    },
+    "unknown": {
+      "roster_days": 0,
+      "before": {
+        "total": 10526,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": []
+      },
+      "table04": [
+        "当月无有效班籍"
+      ],
+      "http": 400,
+      "after": {
+        "total": 10526,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": []
+      }
+    },
+    "retroactive": {
+      "before": {
+        "total": 20000,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      },
+      "http": 400,
+      "after": {
+        "total": 20000,
+        "finalizable": true,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      }
+    },
+    "future_exit": {
+      "in_roster": true,
+      "exception_http": 200,
+      "leave_http": 200
+    },
+    "leave_first": {
+      "hold": false,
+      "pending": [],
+      "ledger": 3000,
+      "07": [
+        {
+          "segment_code": "LS-0006",
+          "dates": [
+            "2026-09-03",
+            "2026-09-07",
+            "2026-09-08"
+          ]
+        }
+      ],
+      "08": [
+        {
+          "days": 3,
+          "amount_cents": 3000,
+          "dates": [
+            "2026-09-03",
+            "2026-09-07",
+            "2026-09-08"
+          ]
+        }
+      ],
+      "10": [
+        {
+          "segment_code": "LS-0006",
+          "days_text": "4",
+          "range_text": "9月2日至9月8日"
+        }
+      ]
+    },
+    "calendar_first": {
+      "hold": false,
+      "pending": [],
+      "ledger": 3000,
+      "07": [
+        {
+          "segment_code": "LS-0006",
+          "dates": [
+            "2026-09-03",
+            "2026-09-07",
+            "2026-09-08"
+          ]
+        }
+      ],
+      "08": [
+        {
+          "days": 3,
+          "amount_cents": 3000,
+          "dates": [
+            "2026-09-03",
+            "2026-09-07",
+            "2026-09-08"
+          ]
+        }
+      ],
+      "10": [
+        {
+          "segment_code": "LS-0006",
+          "days_text": "4",
+          "range_text": "9月2日至9月8日"
+        }
+      ]
+    }
+  },
+  "extended": {
+    "two_leaves": {
+      "before": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "full_present"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03"
+            ]
+          },
+          {
+            "segment_code": "LS-0007",
+            "dates": [
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 2,
+            "amount_cents": 2000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "2",
+            "range_text": "9月2日至9月3日"
+          },
+          {
+            "segment_code": "LS-0007",
+            "days_text": "2",
+            "range_text": "9月7日至9月8日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 2000
+      },
+      "closed": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "closed"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 3,
+            "amount_cents": 3000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "4",
+            "range_text": "9月2日至9月8日"
+          }
+        ],
+        "hold": true,
+        "pending": [],
+        "ledger": 3000
+      },
+      "restored": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "full_present"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 4,
+            "amount_cents": 4000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "5",
+            "range_text": "9月2日至9月8日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 4000
+      }
+    },
+    "explicit_return": {
+      "before": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "full_present"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03"
+            ]
+          },
+          {
+            "segment_code": "LS-0007",
+            "dates": [
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 2,
+            "amount_cents": 2000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "2",
+            "range_text": "9月2日至9月3日"
+          },
+          {
+            "segment_code": "LS-0007",
+            "days_text": "2",
+            "range_text": "9月7日至9月8日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 2000
+      },
+      "closed": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "closed"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 3,
+            "amount_cents": 3000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "4",
+            "range_text": "9月2日至9月8日"
+          }
+        ],
+        "hold": true,
+        "pending": [],
+        "ledger": 3000
+      },
+      "restored": {
+        "2026-09-04": [
+          true,
+          "present",
+          "present",
+          "full_present"
+        ],
+        "2026-09-07": [
+          true,
+          "personal",
+          "personal",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 4,
+            "amount_cents": 4000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "5",
+            "range_text": "9月2日至9月8日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 4000
+      }
+    },
+    "different_types": {
+      "before": {
+        "2026-09-04": [
+          true,
+          "sick",
+          "sick",
+          "full_absent"
+        ],
+        "2026-09-07": [
+          true,
+          "sick",
+          "sick",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03"
+            ]
+          },
+          {
+            "segment_code": "LS-0007",
+            "dates": [
+              "2026-09-07"
+            ]
+          },
+          {
+            "segment_code": "LS-0008",
+            "dates": [
+              "2026-09-09"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 3,
+            "amount_cents": 3000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-07",
+              "2026-09-09"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "2",
+            "range_text": "9月2日至9月3日"
+          },
+          {
+            "segment_code": "LS-0007",
+            "days_text": "2",
+            "range_text": "9月4日至9月7日"
+          },
+          {
+            "segment_code": "LS-0008",
+            "days_text": "2",
+            "range_text": "9月8日至9月9日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 3000
+      },
+      "closed": {
+        "2026-09-04": [
+          true,
+          "sick",
+          "sick",
+          "closed"
+        ],
+        "2026-09-07": [
+          true,
+          "sick",
+          "sick",
+          "closed"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-08",
+              "2026-09-09"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 3,
+            "amount_cents": 3000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-08",
+              "2026-09-09"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "4",
+            "range_text": "9月2日至9月9日"
+          }
+        ],
+        "hold": true,
+        "pending": [],
+        "ledger": 3000
+      },
+      "restored": {
+        "2026-09-04": [
+          true,
+          "sick",
+          "sick",
+          "full_absent"
+        ],
+        "2026-09-07": [
+          true,
+          "sick",
+          "sick",
+          "full_absent"
+        ],
+        "07": [
+          {
+            "segment_code": "LS-0006",
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08",
+              "2026-09-09"
+            ]
+          },
+          {
+            "segment_code": "LS-0007",
+            "dates": [
+              "2026-09-07"
+            ]
+          }
+        ],
+        "08": [
+          {
+            "days": 6,
+            "amount_cents": 6000,
+            "dates": [
+              "2026-09-03",
+              "2026-09-04",
+              "2026-09-07",
+              "2026-09-08",
+              "2026-09-09",
+              "2026-09-07"
+            ]
+          }
+        ],
+        "10": [
+          {
+            "segment_code": "LS-0006",
+            "days_text": "6",
+            "range_text": "9月2日至9月9日"
+          },
+          {
+            "segment_code": "LS-0007",
+            "days_text": "2",
+            "range_text": "9月4日至9月7日"
+          }
+        ],
+        "hold": false,
+        "pending": [],
+        "ledger": 6000
+      }
+    },
+    "uncontacted": {
+      "before": {
+        "rows": [
+          [
+            "2026-09-23",
+            12,
+            "tracking",
+            false
+          ],
+          [
+            "2026-09-25",
+            12,
+            "tracking",
+            false
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "status": 400,
+      "response": {
+        "detail": "目标病缺当日已休园、不在有效班籍或已无实际病缺，当前病缺无效，不能确认返园（零写入）",
+        "code": "biz_error"
+      },
+      "after": {
+        "rows": [
+          [
+            "2026-09-23",
+            12,
+            "tracking",
+            false
+          ],
+          [
+            "2026-09-25",
+            12,
+            "tracking",
+            false
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "contacted": {
+      "before": {
+        "rows": [
+          [
+            "2026-09-23",
+            15,
+            "tracking",
+            true
+          ],
+          [
+            "2026-09-25",
+            15,
+            "tracking",
+            true
+          ]
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      },
+      "status": 400,
+      "response": {
+        "detail": "目标病缺当日已休园、不在有效班籍或已无实际病缺，当前病缺无效，不能确认返园（零写入）",
+        "code": "biz_error"
+      },
+      "after": {
+        "rows": [
+          [
+            "2026-09-23",
+            15,
+            "tracking",
+            true
+          ],
+          [
+            "2026-09-25",
+            15,
+            "tracking",
+            true
+          ]
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "afterschool_paid": {
+      "before": {
+        "total": 20000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      },
+      "False": {
+        "http": 200,
+        "total": 10000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      },
+      "True": {
+        "http": 200,
+        "total": 20000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      }
+    },
+    "afterschool_enrolled": {
+      "before": {
+        "total": 20000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      },
+      "False": {
+        "http": 200,
+        "total": 10000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      },
+      "True": {
+        "http": 200,
+        "total": 20000,
+        "finalizable": true,
+        "attendance_pending": false,
+        "total_pending": false,
+        "codes": [
+          "K03",
+          "K04"
+        ],
+        "ledger": [
+          [
+            "K03",
+            10000
+          ],
+          [
+            "K04",
+            10000
+          ]
+        ]
+      }
+    },
+    "reason_FIRST": {
+      "saves": [
+        [
+          "FIRST",
+          200,
+          [
+            "FIRST"
+          ]
+        ],
+        [
+          "REVISED",
+          200,
+          [
+            "FIRST"
+          ]
+        ]
+      ],
+      "reconfirmed": [
+        "FIRST"
+      ]
+    },
+    "reason_empty": {
+      "saves": [
+        [
+          "",
+          200,
+          [
+            "因病缺勤"
+          ]
+        ],
+        [
+          "REVISED",
+          200,
+          [
+            "因病缺勤"
+          ]
+        ]
+      ],
+      "reconfirmed": [
+        "因病缺勤"
+      ]
+    },
+    "corrected_target": {
+      "original": {
+        "rows": [
+          [
+            "2026-09-24",
+            28,
+            "tracking",
+            false
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "before": {
+        "rows": [
+          [
+            "2026-09-25",
+            28,
+            "tracking",
+            false
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "status": 200,
+      "response": {
+        "ok": true,
+        "event_id": 28,
+        "rows": 1
+      },
+      "after": {
+        "rows": [
+          [
+            "2026-09-25",
+            28,
+            "returned",
+            false
+          ]
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      }
+    }
+  },
+  "previous_round_reasons": {
+    "reason_FIRST": {
+      "saves": [
+        [
+          "FIRST",
+          200,
+          [
+            "FIRST"
+          ]
+        ],
+        [
+          "REVISED",
+          200,
+          [
+            "REVISED"
+          ]
+        ]
+      ],
+      "reconfirmed": [
+        "因病缺勤"
+      ]
+    },
+    "reason_empty": {
+      "saves": [
+        [
+          "",
+          200,
+          [
+            "因病缺勤"
+          ]
+        ],
+        [
+          "REVISED",
+          200,
+          [
+            "REVISED"
+          ]
+        ]
+      ],
+      "reconfirmed": [
+        "因病缺勤"
+      ]
+    }
+  },
+  "browser13": {
+    "checks": {
+      "r13_6_stale_batch_stops_no_window_print_no_silent_replace": true,
+      "r13_6_rebuilt_batch_prints_latest_15_days": true,
+      "r13_6_legal_print_history_preserved_and_reprint_ok": true,
+      "r13_1_meal_08_print_layer_30yuan_dates": true,
+      "r13_5_closed_midday_ui_rows_and_pending_consistent": true
+    },
+    "details": {
+      "r13_6_stale_batch_stops_no_window_print_no_silent_replace": {
+        "window_print_calls": 0,
+        "paper": [],
+        "ls0003_print_status": "unprinted",
+        "history_len": 0,
+        "dialog_unchanged": true,
+        "tips": "本批次有 1 张假条内容已变更或失效（如续假、更正、园历/班籍调整），已停止整批打印；请重新建立打印批次后再打印"
+      },
+      "r13_6_rebuilt_batch_prints_latest_15_days": {
+        "ok_print2": true,
+        "window_print_calls": 1,
+        "paper_last": "请假条尊敬的林老师：演示一班幼儿乙小朋友因身体不适，需请假0.5天（即9月25日（下午））。恳请批准，谢谢！ 请假人：________2026年9月24日请假条尊敬的林老师：演示一班幼儿丙小朋友因家庭出行，需请假2天（即9月2日至9月3日）。恳请批准，谢谢！ 请假人：________2026年9月1日请假条尊敬的林老师：演示一班幼儿丙小朋友因家中有事，需请假3天（即9月10日至9月14日）。恳请批准，谢谢！ 请假人：________2026年9月9日请假条尊敬的林老师：演示一班幼儿丙小朋友因身体不适，需请假1天（即9月25日）。恳请批准，谢谢！ 请假人：________2026年9月24日请假条尊敬的林老师：演示一班幼儿丁小朋友因回乡探亲，需请假15天（即9月7日至9月25日）。恳请批准，谢谢！ 请假人：________2026年9月6日"
+      },
+      "r13_6_legal_print_history_preserved_and_reprint_ok": {
+        "batch_status": "done",
+        "print_status": "printed",
+        "history": [
+          {
+            "printed_at": "2026-12-28 06:38:09",
+            "printed_by": "林老师",
+            "pages": 1,
+            "result": "success",
+            "content_version": 2
+          }
+        ]
+      },
+      "r13_1_meal_08_print_layer_30yuan_dates": {
+        "k01_row_in_08_layer": "K01\t幼儿甲\tLS-0006\t2026-09-03、2026-09-07、2026-09-08\t3\t￥10.00\t￥30.00"
+      },
+      "r13_5_closed_midday_ui_rows_and_pending_consistent": {
+        "ui_module_list_dates_incl_history": [
+          "2026-09-23",
+          "2026-09-24",
+          "2026-09-25"
+        ],
+        "ui_statuses": [
+          "跟进中",
+          "跟进中",
+          "跟进中"
+        ],
+        "rep11_k1_dates": [
+          "2026-09-23",
+          "2026-09-25"
+        ],
+        "rep11_event_ids": [
+          9,
+          9
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "all_ok": true
+  },
+  "browser_return_and_meals": {
+    "row": "2026-09-25\n\t\n演示一班\n\t\n幼儿甲\n\t\n男\n\t\nreview\n\t\n待核\n\t\n\t\n\t\n\t\n\t\n跟进中\n\t\n联系家长\n联系记录\n返园",
+    "dialog": "返园确认\n\n确认 幼儿甲 已实际返园？确认后结束该病缺事件的跟进。\n\n取消\n确认返园",
+    "message": [
+      "目标病缺当日已休园、不在有效班籍或已无实际病缺，当前病缺无效，不能确认返园（零写入）（旧返园操作已失效或未完成，已刷新当前列表）"
+    ],
+    "row_after": "2026-09-25\n\t\n演示一班\n\t\n幼儿甲\n\t\n男\n\t\nreview\n\t\n待核\n\t\n\t\n\t\n\t\n\t\n跟进中\n\t\n联系家长\n联系记录\n返园",
+    "pending": [
+      "K01",
+      "K02",
+      "K03"
+    ],
+    "day": {
+      "child_id": 1,
+      "child_code": "K01",
+      "child_name": "幼儿甲",
+      "gender": "男",
+      "am": "present",
+      "pm": "present",
+      "category": "full_present",
+      "sick": false
+    },
+    "07": [],
+    "08": [
+      "K01\t幼儿甲\tLS-0006\t2026-09-03、2026-09-04、2026-09-07、2026-09-08\t4\t￥10.00\t￥40.00"
+    ],
+    "07_comment": "首轮 DOM 选择器按 K01 匹配，07 号表只显示姓名，见 meal07.png。"
+  },
+  "browser_stale_and_reason": {
+    "before": {
+      "rows": [
+        [
+          "2026-09-24",
+          "tracking",
+          "review"
+        ]
+      ],
+      "pending": [
+        "K01",
+        "K02",
+        "K03"
+      ]
+    },
+    "dialog": "返园确认\n\n确认 幼儿甲 已实际返园？确认后结束该病缺事件的跟进。\n\n取消\n确认返园",
+    "changed": {
+      "rows": [
+        [
+          "2026-09-25",
+          "tracking",
+          "review"
+        ]
+      ],
+      "pending": [
+        "K01",
+        "K02",
+        "K03"
+      ]
+    },
+    "message": [
+      "已确认返园，跟进结束"
+    ],
+    "after": {
+      "rows": [
+        [
+          "2026-09-25",
+          "returned",
+          "review"
+        ]
+      ],
+      "pending": [
+        "K02",
+        "K03"
+      ]
+    },
+    "FIRST": {
+      "info": [
+        "例外已登记，请假段已同步"
+      ],
+      "data": {
+        "rows": [
+          [
+            "2026-09-25",
+            "tracking",
+            "FIRST"
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "REVISED": {
+      "info": [
+        "例外已登记，请假段已同步"
+      ],
+      "data": {
+        "rows": [
+          [
+            "2026-09-25",
+            "tracking",
+            "FIRST"
+          ]
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "latest": "2026-09-25\n\t\n演示一班\n\t\n幼儿甲\n\t\n男\n\t\nFIRST\n\t\n待核\n\t\n\t\n\t\n\t\n\t\n跟进中\n\t\n联系家长\n联系记录\n返园"
+  }
+}

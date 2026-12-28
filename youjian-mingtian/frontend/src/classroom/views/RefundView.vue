@@ -6,9 +6,11 @@
     <div class="panel">
       <div style="display: flex; gap: 12px; align-items: center;">
         <span>月份</span>
-        <el-select v-model="month" style="width: 130px;" @change="load">
+        <el-select v-model="month" style="width: 130px;">
           <el-option v-for="m in months" :key="m" :value="m" :label="m" />
         </el-select>
+        <span v-if="loading" class="muted">退费数据加载中……</span>
+        <span v-else-if="loadError" style="color: #c96f5e;">{{ loadError }}</span>
         <el-alert v-if="data?.attendance_pending" type="warning" :closable="false" style="flex: 1;"
           :title="`考勤未确认（${data.pending_dates.join('、')}），白天考勤相关费用（伙食费/保教费）等待确认`" />
       </div>
@@ -141,7 +143,7 @@
             </el-table-column>
             <el-table-column label="操作" width="110">
               <template #default="{ row }">
-                <el-button size="small" type="primary" plain @click="openAssess(row)">
+                <el-button size="small" type="primary" plain :disabled="!canOperateMonth" @click="openAssess(row)">
                   {{ row.status === "paid_unassessed" ? "核定" : "改核定" }}
                 </el-button>
               </template>
@@ -186,13 +188,13 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="assessVisible" title="晚托请假次数核定" width="420px">
-      <p style="margin-top: 0;">{{ assessTarget?.child_name }} · {{ month }}</p>
+    <el-dialog v-model="assessVisible" title="晚托请假次数核定" width="420px" @closed="invalidateAssess">
+      <p style="margin-top: 0;">{{ assessTarget?.child_name }} · {{ assessMonth }}</p>
       <el-form label-width="110px">
         <el-form-item label="核定次数">
           <el-input-number v-model="assessForm.count" :min="0"
-            :max="data?.config.workdays ?? 31" />
-          <span class="muted" style="margin-left: 8px;">上限为当月 {{ data?.config.workdays }} 个工作日</span>
+            :max="assessWorkdays" placeholder="未核定（留空）" />
+          <span class="muted" style="margin-left: 8px;">上限为当月 {{ assessWorkdays }} 个工作日</span>
         </el-form-item>
         <el-form-item label="确认零次">
           <el-switch v-model="assessForm.zero_confirmed" />
@@ -203,29 +205,54 @@
         title="晚托次数由老师单独核定，白天考勤更正不会自动修改该值；留空且未勾选核零无法保存。" />
       <template #footer>
         <el-button @click="assessVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitAssess">保存核定</el-button>
+        <el-button type="primary" :disabled="!canSubmitAssess" @click="submitAssess">保存核定</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { get, post } from "../api/client";
 import type { AfterschoolRow, RefundData } from "../types";
 import { AFTERSCHOOL_STATUS_LABEL, CATEGORY_LABEL, fmtCents } from "../types";
+import { store } from "../store";
 
 const data = ref<RefundData | null>(null);
 const tab = ref("meal");
 const month = ref("2026-09");
+const loadedMonth = ref("");
+const loading = ref(false);
+const loadError = ref("");
 const months = computed(() => store.meta?.months ?? [month.value]);
 const assessVisible = ref(false);
 const assessTarget = ref<AfterschoolRow | null>(null);
-const assessForm = ref({ count: 0, zero_confirmed: false, note: "" });
+const assessMonth = ref("");
+const assessWorkdays = ref(31);
+const assessForm = ref<{ count: number | null; zero_confirmed: boolean; note: string }>(
+  { count: null, zero_confirmed: false, note: "" },
+);
+const submittingAssess = ref(false);
+let loadSeq = 0;
+let assessOpSeq = 0;
 const careMinTier = computed(() => data.value?.config.care_tiers.find((t) => t.min_days !== null)?.min_days ?? 10);
 
-import { store } from "../store";
+// 仅在非加载、非失败且数据所属月份与当前选择一致时允许核定操作
+const canOperateMonth = computed(
+  () => !loading.value && !loadError.value && data.value !== null
+    && data.value.month === month.value && loadedMonth.value === month.value,
+);
+const assessInputValid = computed((): boolean => {
+  const c = assessForm.value.count;
+  if (assessForm.value.zero_confirmed) return c === null || c === 0;
+  return typeof c === "number" && Number.isInteger(c) && c >= 1 && c <= assessWorkdays.value;
+});
+const canSubmitAssess = computed(
+  () => assessVisible.value && canOperateMonth.value && !submittingAssess.value
+    && assessTarget.value !== null && assessMonth.value === month.value
+    && assessInputValid.value,
+);
 
 function statusLabel(status: string, count: number | null): string {
   if (status === "assessed") return `已核定 ${count ?? 0} 次`;
@@ -234,33 +261,88 @@ function statusLabel(status: string, count: number | null): string {
   return AFTERSCHOOL_STATUS_LABEL[status] ?? status;
 }
 
+function invalidateAssess(): void {
+  assessOpSeq += 1;
+  assessTarget.value = null;
+  assessMonth.value = "";
+}
+
 async function load(): Promise<void> {
-  data.value = await get<RefundData>(`/refunds?month=${month.value}`);
+  const wanted = month.value;
+  const seq = ++loadSeq;
+  loading.value = true;
+  loadError.value = "";
+  // 切月/重载立即作废旧数据与已打开的核定弹窗，禁止继续操作旧月份记录
+  data.value = null;
+  loadedMonth.value = "";
+  assessVisible.value = false;
+  invalidateAssess();
+  try {
+    const res = await get<RefundData>(`/refunds?month=${wanted}`);
+    if (seq !== loadSeq || wanted !== month.value || res.month !== wanted) return;
+    data.value = res;
+    loadedMonth.value = wanted;
+  } catch (e) {
+    if (seq !== loadSeq || wanted !== month.value) return;
+    loadError.value = `退费数据加载失败：${(e as Error).message}`;
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
 }
 
 function openAssess(row: AfterschoolRow): void {
-  assessTarget.value = row;
-  assessForm.value = { count: row.count ?? 0, zero_confirmed: row.status === "zero_confirmed", note: "" };
+  if (!canOperateMonth.value) {
+    ElMessage.warning("当前月份数据尚未加载完成，不能核定");
+    return;
+  }
+  assessTarget.value = { ...row };
+  assessMonth.value = loadedMonth.value;
+  assessWorkdays.value = data.value!.config.workdays;
+  // 未核定保持空值 null，绝不自动填 0
+  assessForm.value = {
+    count: row.count ?? null,
+    zero_confirmed: row.status === "zero_confirmed",
+    note: "",
+  };
   assessVisible.value = true;
 }
 
 async function submitAssess(): Promise<void> {
-  if (!assessTarget.value) return;
+  // 提交处理函数自身强校验：不依赖按钮 disabled，月份/加载状态/快照任一失效即拒绝
+  if (!canSubmitAssess.value || !assessTarget.value) {
+    ElMessage.error(
+      assessForm.value.zero_confirmed
+        ? "核定数据未就绪或已过期，请等待当前月份加载完成后重试"
+        : "请输入正数核定次数；确为 0 次请勾选「确认零次」",
+    );
+    return;
+  }
+  const snapshot = {
+    child_id: assessTarget.value.child_id,
+    month: assessMonth.value,
+    count: assessForm.value.count,
+    zero_confirmed: assessForm.value.zero_confirmed,
+    note: assessForm.value.note,
+  };
+  const opSeq = ++assessOpSeq;
+  submittingAssess.value = true;
   try {
-    await post("/afterschool/assess", {
-      child_id: assessTarget.value.child_id,
-      month: month.value,
-      count: assessForm.value.count,
-      zero_confirmed: assessForm.value.zero_confirmed,
-      note: assessForm.value.note,
-    });
-    ElMessage.success("晚托核定已更新，退费流水已记录");
-    assessVisible.value = false;
+    await post("/afterschool/assess", snapshot);
+    if (opSeq === assessOpSeq) {
+      ElMessage.success("晚托核定已更新，退费流水已记录");
+      assessVisible.value = false;
+    }
     await load();
   } catch (e) {
     ElMessage.error((e as Error).message);
+  } finally {
+    submittingAssess.value = false;
   }
 }
+
+watch(month, () => {
+  void load();
+});
 
 onMounted(() => {
   // 支持 ?tab=care|afterschool|meal 直达指定页签（演示与核对用）

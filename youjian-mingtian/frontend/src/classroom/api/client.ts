@@ -5,27 +5,40 @@
  * 后端仅在 YJM_VISITOR_MODE=1 时按该标识隔离读写，单人模式忽略此头。
  */
 const VISITOR_KEY = "yjm-visitor-id";
+const VISITOR_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// localStorage 不可用时退回当前标签页会话内存标识，绝不退化为无标识（主库）请求
+let memoryVisitorId = "";
+
+function newVisitorId(): string {
+  const raw = typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, "")
+    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+  return `v-${raw.slice(0, 24)}`;
+}
 
 export function getVisitorId(): string {
   try {
-    let id = window.localStorage.getItem(VISITOR_KEY);
-    if (!id) {
-      id = `v-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
-      window.localStorage.setItem(VISITOR_KEY, id);
-    }
-    return id;
+    const id = window.localStorage.getItem(VISITOR_KEY);
+    if (id && VISITOR_RE.test(id)) return id;
+    const created = newVisitorId();
+    window.localStorage.setItem(VISITOR_KEY, created);
+    return created;
   } catch {
-    return ""; // 无法持久化时退回单人模式行为
+    if (!memoryVisitorId) memoryVisitorId = newVisitorId();
+    return memoryVisitorId;
   }
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const visitor = getVisitorId();
-  if (visitor) headers["X-YJM-Visitor"] = visitor;
+  if (!visitor) {
+    throw new Error("当前演示空间初始化失败：无法建立有效访客标识");
+  }
+  headers["X-YJM-Visitor"] = visitor;
   const res = await fetch(`/api${path}`, {
-    headers,
     ...init,
+    headers: { ...headers, ...((init?.headers as Record<string, string> | undefined) ?? {}) },
   });
   if (!res.ok) {
     let detail = `请求失败（${res.status}）`;

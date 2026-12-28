@@ -101,9 +101,11 @@ def test_batch_skips_invalid_and_printed(client):
     client.put("/api/settings/classroom", json={
         "name": "演示一班", "teacher_name": "林老师", "semester": "2026学年第一学期",
     })
-    # 打印第一张成功（携带预览版本）
+    # 打印第一张成功（携带预览版本与段实例绑定）
+    n = client.get(f"/api/leaves/{seg['id']}/note").json()
     r = client.post(f"/api/leaves/{seg['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": 1})
+                    json={"pages": 1, "result": "success", "content_version": n["content_version"],
+                          "segment_uid": n["segment_uid"], "demo_epoch": n["demo_epoch"]})
     assert r.status_code == 200
     queue = _queue(client)
     assert all(row["code"] != "LS-0004" for row in queue)  # 已印不入队
@@ -148,9 +150,11 @@ def test_version_change_rules(client):
     """纸面内容变才换版并需重打；旧确认不能把新版标成已印；旧印件可回看。"""
     client.post("/api/demo/reset")
     seg = _seg(client, "LS-0003")
-    # 打印成功（携带预览版本 v1）
+    # 打印成功（携带预览版本 v1 与段实例绑定）
+    n = client.get(f"/api/leaves/{seg['id']}/note").json()
     r = client.post(f"/api/leaves/{seg['id']}/print",
-                    json={"pages": 1, "result": "success", "content_version": 1})
+                    json={"pages": 1, "result": "success", "content_version": n["content_version"],
+                          "segment_uid": n["segment_uid"], "demo_epoch": n["demo_epoch"]})
     assert r.status_code == 200
 
     # 仅改晚托核定 / 费率 / 园历：不触发重打

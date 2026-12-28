@@ -148,6 +148,8 @@ export interface BatchNoteRef {
   segment_id: number;
   code: string;
   content_version: number;
+  segment_uid?: string;
+  demo_epoch?: number;
   payload: NotePayload;
 }
 
@@ -183,11 +185,20 @@ export interface NotePayload {
   days_count: number;
   sign_date: string;
   content_version: number;
+  segment_id?: number;
+  segment_uid?: string;
+  demo_epoch?: number;
   print_status?: string;
   print_history?: PrintHistoryRow[];
+  active?: boolean;
+  merged_into?: string;
+  printable?: boolean;
+  problems?: string[];
 }
 
 export interface SicknessRow {
+  in_formal_report?: boolean;
+  demo_epoch?: number;
   id: number;
   date: string;
   class_name: string;

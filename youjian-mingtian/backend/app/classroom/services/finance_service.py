@@ -5,8 +5,11 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from sqlalchemy import select
+
 from app.classroom import repositories as repo
-from app.classroom.models import MonthConfig
+from app.classroom.db import begin_write_transaction
+from app.classroom.models import MonthConfig, SicknessFollowup
 from app.classroom.rules.calendar_rules import fmt_date
 from app.classroom.services import refund_service
 from app.classroom.services.errors import BizError
@@ -20,6 +23,8 @@ def _calendar_workdays(db: Session, month: str) -> int | None:
 
 def assess_afterschool(db: Session, child_id: int, month: str, count: int | None,
                        zero_confirmed: bool, operator: str, note: str = "") -> dict:
+    # 并发保护：在任何读取前开启写事务并持有至请求提交/回滚（幂等，不重复 BEGIN）
+    begin_write_transaction(db)
     child = repo.basic.get_child(db, child_id)
     if child is None:
         raise BizError("幼儿不存在")
@@ -28,6 +33,10 @@ def assess_afterschool(db: Session, child_id: int, month: str, count: int | None
     cfg = repo.finance.month_config(db, month)
     if cfg is None:
         raise BizError(f"缺少 {month} 的月度配置")
+    if not refund_service.afterschool_month_eligible(db, child, month):
+        raise BizError(
+            f"该幼儿在结算月份 {month} 无有效班籍（尚未入园或已离园/转班），不能核定当月晚托"
+        )
     if cfg.workdays <= 0:
         raise BizError(f"{month} 配置工作日数为 0，晚托退费不能核定，请先核对月度配置")
     calendar_count = _calendar_workdays(db, month)
@@ -36,30 +45,44 @@ def assess_afterschool(db: Session, child_id: int, month: str, count: int | None
             f"{month} 园历 {calendar_count} 个工作日与配置 {cfg.workdays} 天不符，"
             "请先核对月度配置或园历（核准前不静默选用其一）"
         )
-    if zero_confirmed and (count or 0) > 0:
-        raise BizError("确认零次与正数次数冲突，请只保留其一")
-    if count is None and not zero_confirmed:
-        raise BizError("核定次数不能为空；确为 0 次请勾选「确认零次」，空值不得当作核零")
-    if count is not None:
+    if not isinstance(zero_confirmed, bool):
+        raise BizError("确认零次标记必须为布尔值")
+    if isinstance(count, bool) or (count is not None and not isinstance(count, int)):
+        raise BizError(f"核定次数必须为整数（收到：{count!r}）")
+    if zero_confirmed:
+        # 明确勾选确认零次：允许 count 为空或 0，正数/负数与确认零次冲突
+        if count is not None and count != 0:
+            raise BizError("确认零次与正数次数冲突，请只保留其一")
+    else:
+        if count is None:
+            raise BizError("核定次数不能为空；确为 0 次请勾选「确认零次」，空值不得当作核零")
         if count < 0:
             raise BizError("核定次数不能为负数")
+        if count == 0:
+            raise BizError("核定 0 次必须明确勾选「确认零次」，未确认零次不得按零元保存")
         if count > cfg.workdays:
             raise BizError(f"核定次数 {count} 超过当月工作日 {cfg.workdays} 天")
 
+    a_prev = repo.finance.get_assessment(db, child_id, month)
+    first_effective = not refund_service.has_effective_assessment(a_prev)
     before = refund_service.child_amounts(db, month)
-    a = repo.finance.get_assessment(db, child_id, month)
+    a = a_prev
     if a is None:
         from app.classroom.models import AfterschoolAssessment
         a = AfterschoolAssessment(child_id=child_id, month=month)
         db.add(a)
-    a.count = 0 if zero_confirmed else (count or 0)
+    a.count = 0 if zero_confirmed else count
     a.zero_confirmed = zero_confirmed
     a.assessed_by = operator
     a.assessed_at = datetime.now()
     a.note = note
     db.flush()
     after = refund_service.child_amounts(db, month)
-    refund_service.log_refund_diffs(db, month, before, after, "晚托核定更新", note or "老师修改晚托请假核定次数", operator)
+    initial_keys = {(child_id, "afterschool")} if first_effective else set()
+    refund_service.log_refund_diffs(
+        db, month, before, after, "晚托核定更新", note or "老师修改晚托请假核定次数", operator,
+        initial_zero_keys=initial_keys,
+    )
     return {"ok": True, "child_id": child_id, "month": month,
             "count": a.count, "zero_confirmed": a.zero_confirmed}
 
@@ -107,7 +130,14 @@ def _validate_care_tiers(tiers) -> None:
 
 
 def update_month_config(db: Session, month: str, payload: dict, operator: str) -> dict:
+    # 写事务锁覆盖旧值读取、配置修改、差额流水与基准快照更新直至提交
+    begin_write_transaction(db)
     # 校验先于任何改动：负费率、负工作日、非法类型与无效分档一律拒绝，原配置与流水不动
+    for key in ("meal_rate_cents", "workdays", "care_base_cents", "afterschool_fee_cents"):
+        if key in payload and payload[key] is not None:
+            v = payload[key]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                raise BizError(f"{key} 必须为非负整数（收到：{v!r}）")
     if "care_tiers" in payload and payload["care_tiers"] is not None:
         _validate_care_tiers(payload["care_tiers"])
     cfg = repo.finance.month_config(db, month)
@@ -129,7 +159,8 @@ def update_month_config(db: Session, month: str, payload: dict, operator: str) -
     if "workdays" in payload and payload["workdays"] != cfg.workdays:
         changed.append(f"当月工作日 {cfg.workdays}→{payload['workdays']}")
         cfg.workdays = int(payload["workdays"])
-    if "care_tiers" in payload and payload["care_tiers"] != (cfg.care_tiers or []):
+    if ("care_tiers" in payload and payload["care_tiers"] is not None
+            and payload["care_tiers"] != (cfg.care_tiers or [])):
         changed.append("保教费分档调整")
         cfg.care_tiers = payload["care_tiers"]
     if "rule_version" in payload and payload["rule_version"]:
@@ -176,10 +207,17 @@ def _months_affected_by_calendar_day(db: Session, d) -> set[str]:
 def update_calendar_day(db: Session, day_str: str, is_workday: bool, operator: str = "林老师") -> dict:
     from app.classroom.models import CalendarDay
     from app.classroom.rules.calendar_rules import safe_parse_date
+    from app.classroom.services import sickness_service
+
+    begin_write_transaction(db)
     d = safe_parse_date(day_str, "园历日期")
     # 调整前先取所有受影响月份快照（跨月段不能只看修改日期所在月），再改园历，之后逐月比较记录依据和差额
     affected = _months_affected_by_calendar_day(db, d)
-    before_by_month = {m: refund_service.child_amounts(db, m) for m in sorted(affected)}
+    # 跨月连续段重算可能波及相邻月：差额快照覆盖受影响月与已有月配置月份，保证流水净额与最终金额一致
+    diff_months = sorted(set(affected) | {m.month for m in repo.finance.month_configs(db)})
+    before_by_month = {m: refund_service.child_amounts(db, m) for m in diff_months}
+    from app.classroom.services import leave_service
+    paper_before = leave_service.capture_paper_fingerprints(db)
     cd = db.scalar(__import__("sqlalchemy").select(CalendarDay).where(CalendarDay.date == d))
     if cd is None:
         cd = CalendarDay(date=d, is_workday=is_workday)
@@ -189,9 +227,26 @@ def update_calendar_day(db: Session, day_str: str, is_workday: bool, operator: s
     db.flush()
 
     detail = f"{fmt_date(d)} 改为{'工作日' if is_workday else '休园日'}"
-    for m, before in before_by_month.items():
+    # 先按调整后园历重算连续请假段，再统一按纸面指纹变化单次换版，避免重复升版
+    leave_service.reconcile_full_segments_for_calendar(db, operator)
+    leave_service.bump_changed_calendar_notes(db, paper_before, operator, detail)
+
+    # 恢复工作日时按当前有效事实复核当日病缺跟进（不新建未确认日考勤记录）；
+    # 改休园期间已更正/撤销的行保持 corrected 不被恢复，未撤销且仍有病缺考勤的行重开/核对来源
+    workday_set = set(repo.basic.all_workdays(db))
+    touched_children: set[int] = set()
+    for fu in db.scalars(select(SicknessFollowup).where(SicknessFollowup.date == d)).all():
+        rec = repo.basic.record_for(db, fu.child_id, d)
+        has_sick = rec is not None and "sick" in (rec.am_status, rec.pm_status)
+        if is_workday and d in workday_set and has_sick and fu.status == "corrected":
+            sickness_service.ensure_followups(db, fu.child_id, [d])
+        touched_children.add(fu.child_id)
+    for cid in touched_children:
+        sickness_service.reconcile_child_followups(db, cid)
+
+    for m in diff_months:
         after = refund_service.child_amounts(db, m)
-        refund_service.log_refund_diffs(db, m, before, after, "园历调整", detail, operator)
+        refund_service.log_refund_diffs(db, m, before_by_month[m], after, "园历调整", detail, operator)
 
     # 提示园历与配置工作日的冲突（如 18 与 19 天），核准前不静默选用其一
     conflicts = []

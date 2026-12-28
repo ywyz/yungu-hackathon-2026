@@ -1,0 +1,688 @@
+{
+  "review_base": "069e37412215f3b0a017179250fe9d6313c83052 + uncommitted changes",
+  "local_date": "2026-12-27",
+  "snapshot": {
+    "backend/app": {
+      "files": 42,
+      "sha256": "4688a26b2555c582e06b238ebf22b24dd6b99545ffe220e6b71bb4e09d7fe749"
+    },
+    "backend/migrations": {
+      "files": 10,
+      "sha256": "92319870636c2f9846de37412bd732fdbad0c3bd0d4f5c67e05b38c2401d8296"
+    },
+    "backend/tests": {
+      "files": 16,
+      "sha256": "6d8ef193b488eb15e05eb029e4fadb7ef51a17f4430a6633e9fe29aea29cedeb"
+    },
+    "frontend/src": {
+      "files": 24,
+      "sha256": "5c194f5fd47295af19430786b60b3e956ad15de49c0afaeff71d3f010d904f20"
+    },
+    "frontend/dist": {
+      "files": 16,
+      "sha256": "8a93050fa27850a131a77ad401177d0681182ae7f3eee49793c246b1dfc835e5"
+    },
+    "fixtures": {
+      "files": 1,
+      "sha256": "3a483f067cc0156d4441d1120ef89e894309d6f2ba73227cb3fe3b3902d5829b"
+    }
+  },
+  "tests": {
+    "pytest_passed": 163,
+    "warnings": 71,
+    "typecheck": true,
+    "build_identical_files": 16,
+    "chrome_all_ok": [
+      "a0-crossmonth-pdf-restart.json",
+      "leave-sickness-print-browser.json",
+      "refund-settings-browser.json",
+      "visitors-concurrency-migration.json"
+    ],
+    "pdf_files": 11
+  },
+  "startup": {
+    "history_main": {
+      "before": {
+        "tables": 15,
+        "revision": [
+          [
+            "0007"
+          ]
+        ],
+        "old_batch": 1,
+        "class_count": 0
+      },
+      "meta": 200,
+      "after": {
+        "tables": 16,
+        "revision": [
+          [
+            "0008"
+          ]
+        ],
+        "old_batch": 0,
+        "class_count": 1
+      }
+    },
+    "history_visitor": {
+      "before": {
+        "tables": 15,
+        "revision": [
+          [
+            "0007"
+          ]
+        ],
+        "old_batch": 1,
+        "class_count": 0
+      },
+      "meta": 200,
+      "after": {
+        "tables": 16,
+        "revision": [
+          [
+            "0008"
+          ]
+        ],
+        "old_batch": 0,
+        "class_count": 1
+      }
+    },
+    "relative": {
+      "error": "(sqlite3.OperationalError) no such table: classrooms",
+      "after": {
+        "tables": 0,
+        "revision": [],
+        "old_batch": null,
+        "class_count": null
+      },
+      "other_file": {
+        "tables": 16,
+        "revision": [
+          [
+            "0008"
+          ]
+        ],
+        "old_batch": 0,
+        "class_count": 0
+      }
+    },
+    "cli": {
+      "cli_code": 1,
+      "cli_error": "sqlite3.OperationalError: table classrooms already exists",
+      "after_cli": {
+        "tables": 15,
+        "revision": [],
+        "old_batch": 0,
+        "class_count": 0
+      },
+      "meta": 200,
+      "after": {
+        "tables": 16,
+        "revision": [
+          [
+            "0008"
+          ]
+        ],
+        "old_batch": 0,
+        "class_count": 1
+      }
+    }
+  },
+  "finance": [
+    "schema 0007",
+    "04 ['已核定 0 次', '已核定 0 次']",
+    "09 {'total_cents': 0, 'total_pending': False, 'finalizable': True}",
+    "old workdays 19 entries []",
+    "old workdays 0 entries []",
+    "schema 0008",
+    "04 ['已核定 0 次', '已核定 0 次']",
+    "09 {'total_cents': 0, 'total_pending': False, 'finalizable': True}",
+    "re-submit count=0 without confirmation 400",
+    "restored to 19 after upgrade [('K03', 'afterschool', 0, 3158), ('K04', 'care', 0, 28600), ('K04', 'afterschool', 0, 7368)]",
+    "control: fresh DB 19 to 0 to 19 []",
+    "parallel assess 1 [200, 200] [('K04', 'afterschool', 7368, 7895), ('K04', 'afterschool', 7368, 7895)]",
+    "parallel config 1 [200, 200] [('K03', 'meal', 3000, 3300), ('K04', 'meal', 13000, 14300), ('K03', 'meal', 3000, 3300), ('K04', 'meal', 13000, 14300)]"
+  ],
+  "operations": {
+    "extend": {
+      "first_http": 200,
+      "second": 200,
+      "applied": null,
+      "history": [
+        [
+          3,
+          1,
+          "success"
+        ]
+      ],
+      "segments": [
+        [
+          "LS-0004",
+          1,
+          "unprinted"
+        ],
+        [
+          "LS-0003",
+          2,
+          "printed"
+        ]
+      ],
+      "queue": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005"
+      ]
+    },
+    "duplicate": {
+      "first_http": 200,
+      "second": 200,
+      "applied": null,
+      "history": [
+        [
+          3,
+          1,
+          "success"
+        ],
+        [
+          3,
+          1,
+          "success"
+        ]
+      ],
+      "segments": [
+        [
+          "LS-0004",
+          1,
+          "unprinted"
+        ],
+        [
+          "LS-0003",
+          1,
+          "printed"
+        ]
+      ],
+      "queue": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005"
+      ]
+    },
+    "reset": {
+      "first_http": 200,
+      "second": {
+        "ids": [
+          1,
+          1
+        ],
+        "same_token": false
+      },
+      "applied": [
+        {
+          "page": 1,
+          "result": "success",
+          "notes": [
+            "LS-0004"
+          ]
+        }
+      ],
+      "history": [
+        [
+          4,
+          1,
+          "success"
+        ]
+      ],
+      "segments": [
+        [
+          "LS-0004",
+          1,
+          "unprinted"
+        ],
+        [
+          "LS-0003",
+          1,
+          "unprinted"
+        ]
+      ],
+      "queue": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005",
+        "LS-0003"
+      ]
+    },
+    "page_1.9": {
+      "http": 200,
+      "history": [
+        [
+          3,
+          1,
+          "success"
+        ]
+      ],
+      "segments": [
+        [
+          "LS-0004",
+          1,
+          "unprinted"
+        ],
+        [
+          "LS-0003",
+          1,
+          "printed"
+        ]
+      ],
+      "queue": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005"
+      ]
+    },
+    "page_True": {
+      "http": 200,
+      "history": [
+        [
+          3,
+          1,
+          "success"
+        ]
+      ],
+      "segments": [
+        [
+          "LS-0004",
+          1,
+          "unprinted"
+        ],
+        [
+          "LS-0003",
+          1,
+          "printed"
+        ]
+      ],
+      "queue": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005"
+      ]
+    },
+    "leave_day": {
+      "10": [
+        [
+          "K02",
+          "LS-0004",
+          "0.5"
+        ],
+        [
+          "K03",
+          "LS-0001",
+          "2"
+        ],
+        [
+          "K03",
+          "LS-0002",
+          "3"
+        ],
+        [
+          "K03",
+          "LS-0005",
+          "1"
+        ],
+        [
+          "K04",
+          "LS-0003",
+          "14"
+        ]
+      ],
+      "11": [
+        [
+          "K02",
+          "LS-0004",
+          "身体不适（下午）",
+          ""
+        ]
+      ],
+      "counts": {
+        "expected": 3,
+        "full_present": 0,
+        "partial": 1,
+        "full_absent": 0,
+        "pending": 2,
+        "sick": 1
+      },
+      "k03_attends": false,
+      "11_stats": {
+        "children": 1,
+        "half_sessions": 1,
+        "pending_contact_count": 1
+      },
+      "queue_valid": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005",
+        "LS-0003"
+      ],
+      "batch_http": 200,
+      "single_http": 200
+    },
+    "exit_after_confirm": 400,
+    "closed": {
+      "10": [
+        [
+          "K03",
+          "LS-0001",
+          "2"
+        ],
+        [
+          "K03",
+          "LS-0002",
+          "3"
+        ],
+        [
+          "K04",
+          "LS-0003",
+          "14"
+        ]
+      ],
+      "11": [
+        [
+          "K02",
+          "LS-0004",
+          "身体不适（下午）",
+          ""
+        ],
+        [
+          "K03",
+          "LS-0005",
+          "身体不适",
+          ""
+        ]
+      ],
+      "counts": {
+        "expected": 0,
+        "full_present": 0,
+        "partial": 0,
+        "full_absent": 0,
+        "pending": 0,
+        "sick": 0
+      },
+      "k03_attends": true,
+      "11_stats": {
+        "children": 2,
+        "half_sessions": 3,
+        "pending_contact_count": 2
+      },
+      "queue_valid": [
+        "LS-0001",
+        "LS-0002",
+        "LS-0003"
+      ],
+      "batch_http": 400,
+      "single_http": 200
+    },
+    "contact": {
+      "10": [
+        [
+          "K02",
+          "LS-0004",
+          "0.5"
+        ],
+        [
+          "K03",
+          "LS-0001",
+          "2"
+        ],
+        [
+          "K03",
+          "LS-0002",
+          "3"
+        ],
+        [
+          "K03",
+          "LS-0005",
+          "1"
+        ],
+        [
+          "K04",
+          "LS-0003",
+          "14"
+        ]
+      ],
+      "11": [
+        [
+          "K02",
+          "LS-0004",
+          "身体不适（下午）",
+          ""
+        ],
+        [
+          "K03",
+          "LS-0005",
+          "身体不适",
+          "OLDERR"
+        ]
+      ],
+      "status_at_submit": "corrected",
+      "http": 200,
+      "counts": {
+        "expected": 4,
+        "full_present": 2,
+        "partial": 1,
+        "full_absent": 1,
+        "pending": 0,
+        "sick": 2
+      },
+      "k03_attends": true,
+      "11_stats": {
+        "children": 2,
+        "half_sessions": 3,
+        "pending_contact_count": 1
+      },
+      "queue_valid": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0005",
+        "LS-0003"
+      ]
+    },
+    "reopened": {
+      "10": [
+        [
+          "K02",
+          "LS-0004",
+          "0.5"
+        ],
+        [
+          "K03",
+          "LS-0001",
+          "2"
+        ],
+        [
+          "K03",
+          "LS-0002",
+          "3"
+        ],
+        [
+          "K04",
+          "LS-0003",
+          "14"
+        ]
+      ],
+      "11": [
+        [
+          "K02",
+          "LS-0004",
+          "身体不适（下午）",
+          ""
+        ],
+        [
+          "K03",
+          "LS-0005",
+          "身体不适",
+          ""
+        ]
+      ],
+      "response": {
+        "segment_code": "",
+        "day": {
+          "date": "2026-09-25",
+          "day_code": "D19",
+          "is_workday": true,
+          "day_note": "",
+          "confirmed": true,
+          "confirmed_by": "林老师",
+          "confirmed_at": "2026-12-27 12:08:29",
+          "class_name": "演示一班",
+          "rows": [
+            {
+              "child_id": 1,
+              "child_code": "K01",
+              "child_name": "幼儿甲",
+              "gender": "男",
+              "am": "present",
+              "pm": "present",
+              "category": "full_present",
+              "sick": false
+            },
+            {
+              "child_id": 2,
+              "child_code": "K02",
+              "child_name": "幼儿乙",
+              "gender": "女",
+              "am": "present",
+              "pm": "sick",
+              "category": "partial",
+              "sick": true
+            },
+            {
+              "child_id": 3,
+              "child_code": "K03",
+              "child_name": "幼儿丙",
+              "gender": "男",
+              "am": "sick",
+              "pm": "sick",
+              "category": "full_absent",
+              "sick": true
+            },
+            {
+              "child_id": 4,
+              "child_code": "K04",
+              "child_name": "幼儿丁",
+              "gender": "女",
+              "am": "present",
+              "pm": "present",
+              "category": "full_present",
+              "sick": false
+            }
+          ],
+          "counts": {
+            "expected": 4,
+            "full_present": 2,
+            "partial": 1,
+            "full_absent": 1,
+            "pending": 0,
+            "sick": 2
+          },
+          "roster_pending_children": [],
+          "pending_children": [],
+          "unconfirmed_count": 0
+        }
+      },
+      "counts": {
+        "expected": 4,
+        "full_present": 2,
+        "partial": 1,
+        "full_absent": 1,
+        "pending": 0,
+        "sick": 2
+      },
+      "k03_attends": true,
+      "11_stats": {
+        "children": 2,
+        "half_sessions": 3,
+        "pending_contact_count": 2
+      },
+      "queue_valid": [
+        "LS-0004",
+        "LS-0001",
+        "LS-0002",
+        "LS-0003"
+      ]
+    }
+  },
+  "browser": [
+    {
+      "single_title": "请假条 · LS-0004",
+      "post_print": [
+        "leaves/3/print"
+      ]
+    },
+    {
+      "batch_a": {
+        "id": "#1",
+        "pages": [
+          [
+            "LS-0004",
+            "LS-0001",
+            "LS-0002"
+          ],
+          [
+            "LS-0005",
+            "LS-0003"
+          ]
+        ]
+      },
+      "batch_b": {
+        "id": "#2",
+        "pages": [
+          [
+            "LS-0001",
+            "LS-0002",
+            "LS-0005"
+          ],
+          [
+            "LS-0003"
+          ]
+        ]
+      },
+      "batch_b_after_a": {
+        "id": "#2",
+        "pages": [
+          [
+            "LS-0004",
+            "LS-0001",
+            "LS-0002"
+          ],
+          [
+            "LS-0005",
+            "LS-0003"
+          ]
+        ]
+      }
+    },
+    {
+      "dates": [
+        "",
+        ""
+      ],
+      "modal": [
+        "联系记录（保留全部经过）"
+      ]
+    }
+  ],
+  "delivery": {
+    "index_script": "/assets/index-CBsYGxFC.js",
+    "ignored_js": 13,
+    "visible_files": [
+      "index.html",
+      "assets/index-DQNfc5Y2.css",
+      "assets/types-CuMcIUqE.js"
+    ]
+  }
+}

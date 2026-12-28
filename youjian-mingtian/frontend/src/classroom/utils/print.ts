@@ -12,6 +12,8 @@ export interface PrintJob {
   kind: "notes" | "table";
   /** 请假条（kind=notes） */
   notes?: NotePayload[];
+  /** 已固化的批次分页清单（传入时 PrintLayer 严格按此逐页渲染，不再过滤或重排） */
+  notePages?: NotePayload[][];
   /** 表格（kind=table） */
   title?: string;
   columns?: TableColumn[];
@@ -56,6 +58,11 @@ const REASON_MAX = 50;
 function invalidNotes(notes: NotePayload[]): string[] {
   const problems: string[] = [];
   for (const n of notes) {
+    if (n.active === false) problems.push(`${n.segment_code}（${n.child_name}）：请假段已撤销，不能进入打印层`);
+    if (n.merged_into) problems.push(`${n.segment_code}（${n.child_name}）：已合并至其他假条，原段不能打印`);
+    if (n.days_count <= 0 || n.days_text === "0") {
+      problems.push(`${n.segment_code}（${n.child_name}）：无有效请假工作日，不得输出 0 天假条`);
+    }
     if (!n.teacher) problems.push(`${n.segment_code}（${n.child_name}）：缺少收条老师`);
     if (!n.reason || !n.reason.trim()) problems.push(`${n.segment_code}（${n.child_name}）：缺少请假原因`);
     else if (n.reason.length > REASON_MAX) {
@@ -72,9 +79,13 @@ function invalidNotes(notes: NotePayload[]): string[] {
 function cleanup(): void {
   printStore.job = null;
   removePageStyle();
-  if (printStore.standalone) {
-    document.body.classList.remove("yjm-print-standalone");
-  }
+  printStore.standalone = false;
+  document.body.classList.remove("yjm-print-standalone");
+}
+
+/** 结束并清理当前全部打印状态（独立打印切目标、加载失败、离开页面时调用）。 */
+export function resetPrintState(): void {
+  cleanup();
 }
 
 window.addEventListener("afterprint", () => {
@@ -83,7 +94,23 @@ window.addEventListener("afterprint", () => {
 
 /** 等待 Vue 渲染、字体与两帧布局完成后调用系统打印对话框。 */
 export async function requestPrint(job: PrintJob): Promise<void> {
-  if (job.kind === "notes") {
+  if (job.kind === "notes" && job.notePages) {
+    // 批次固定分页：有效项保持原固化页位不重排；仅剔除失效/0 天/资料不全项，全无效则不调用 window.print
+    const allBatchNotes = job.notePages.flat();
+    const blockedBatch = invalidNotes(allBatchNotes);
+    if (blockedBatch.length) {
+      ElMessage.warning(`批次中 ${blockedBatch.length} 张假条当前不可打印，已拦截且不进入打印层：${blockedBatch.join("；")}`);
+    }
+    const fixed = job.notePages
+      .map((p) => p.filter((n) => !invalidNotes([n]).length))
+      .filter((p) => p.length > 0);
+    if (!fixed.length) {
+      cleanup();
+      ElMessage.info("当前没有可打印的有效请假条");
+      return;
+    }
+    job = { ...job, notes: fixed.flat(), notePages: fixed };
+  } else if (job.kind === "notes") {
     const notes = job.notes ?? [];
     if (notes.length === 0) {
       ElMessage.info("暂无请假条可打印");
@@ -96,6 +123,7 @@ export async function requestPrint(job: PrintJob): Promise<void> {
     }
     const ok = notes.filter((n) => !invalidNotes([n]).length);
     if (!ok.length) {
+      cleanup();
       return;
     }
     job = { ...job, notes: ok };
@@ -119,6 +147,14 @@ export async function requestPrint(job: PrintJob): Promise<void> {
 
 /** 独立打印路由使用：渲染后不主动调用打印，由外部（如无头浏览器）输出 PDF。 */
 export async function openStandalonePrint(job: PrintJob): Promise<void> {
+  if (job.kind === "notes") {
+    const ok = (job.notes ?? []).filter((n) => !invalidNotes([n]).length);
+    if (!ok.length) {
+      cleanup();
+      return;
+    }
+    job = { ...job, notes: ok, notePages: job.notePages?.map((p) => p.filter((n) => ok.includes(n))).filter((p) => p.length) };
+  }
   printStore.standalone = true;
   printStore.job = job;
   document.body.classList.add("yjm-print-standalone");

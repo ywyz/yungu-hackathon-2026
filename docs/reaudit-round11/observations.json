@@ -1,0 +1,567 @@
+{
+  "git_base": "069e37412215f3b0a017179250fe9d6313c83052 + R10/R11 working tree",
+  "date": "2026-12-27",
+  "pytest": "203 passed, 80 warnings",
+  "typecheck": true,
+  "build": true,
+  "snapshot_and_replays": [
+    "backend/app 42 True adb7e7d6dc8a8474863c0ebef0cdc26ac63ce00c53835ab9903a657f078f0ae1",
+    "backend/migrations 10 True d71d40f3b205baea1a520a7b8f23be7ce3cdaa70ce3a46c1b9001d49aba1b235",
+    "backend/tests 20 True 24d6a1a901a01ac094fa2ba823d8fe73a7aaeb62a6deac94e73e80c5cffd151b",
+    "frontend/src 24 True f4d0589cb05413f7568072d8b4a853feb8a30102bc8ffd8ea4d208fa42c9c9ca",
+    "frontend/dist 16 True 588e74c9c2e116a826e123f4e83b4c6bf3a44f9adae31f32549a3151393409c1",
+    "fresh_build_equal True",
+    "fixtures 1 True 3a483f067cc0156d4441d1120ef89e894309d6f2ba73227cb3fe3b3902d5829b",
+    "a0-crossmonth-pdf-restart.json True ",
+    "leave-sickness-print-browser.json True ",
+    "refund-settings-browser.json True ",
+    "visitors-concurrency-migration.json True ",
+    "round11-browser-checks.json True 12",
+    "PDF 12"
+  ],
+  "ignored_new_js": 13,
+  "http": {
+    "illness": {
+      "stale_target": {
+        "ids": [
+          [
+            "K01",
+            3,
+            3
+          ],
+          [
+            "K04",
+            3,
+            3
+          ]
+        ],
+        "contact": 200,
+        "returned": 200,
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K04",
+            "segment_code": "LS-0006",
+            "event_id": 3,
+            "status": "returned",
+            "reason": "TEST-OLD",
+            "current_condition": "K01-feedback"
+          }
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      },
+      "duplicate": {
+        "http": [
+          200,
+          200
+        ],
+        "logs": 2,
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K03",
+            "segment_code": "LS-0005",
+            "event_id": 2,
+            "status": "tracking",
+            "reason": "身体不适",
+            "current_condition": "K03-feedback"
+          }
+        ],
+        "pending": [
+          "K02"
+        ]
+      },
+      "correction": {
+        "http": [
+          200,
+          200
+        ],
+        "logs": 1,
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K03",
+            "segment_code": "LS-0005",
+            "event_id": 2,
+            "status": "tracking",
+            "reason": "身体不适",
+            "current_condition": "K03-feedback"
+          }
+        ],
+        "pending": [
+          "K02"
+        ]
+      },
+      "closed_contact": {
+        "eligible": false,
+        "http": 200,
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-24",
+            "child_code": "K01",
+            "segment_code": "LS-0006",
+            "event_id": 3,
+            "status": "tracking",
+            "reason": "TEST-OLD",
+            "current_condition": ""
+          }
+        ],
+        "pending": []
+      },
+      "reopen_personal": {
+        "http": 200,
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K03",
+            "segment_code": "",
+            "event_id": 2,
+            "status": "tracking",
+            "reason": "身体不适",
+            "current_condition": ""
+          }
+        ],
+        "pending": [
+          "K02",
+          "K03"
+        ]
+      },
+      "reopen_revoked": {
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K01",
+            "segment_code": "",
+            "event_id": 3,
+            "status": "tracking",
+            "reason": "TEST-OLD",
+            "current_condition": ""
+          }
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "half": {
+        "http": [
+          200,
+          200
+        ],
+        "attendance": [
+          "personal",
+          "sick"
+        ],
+        "rows": [],
+        "pending": [
+          "K03"
+        ]
+      },
+      "bridge": {
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-23",
+            "child_code": "K01",
+            "segment_code": "LS-0006",
+            "event_id": 4,
+            "status": "returned",
+            "reason": "TEST-OLD",
+            "current_condition": "K01-feedback"
+          },
+          {
+            "date": "2026-09-24",
+            "child_code": "K01",
+            "segment_code": "LS-0006",
+            "event_id": 3,
+            "status": "tracking",
+            "reason": "TEST-OLD",
+            "current_condition": ""
+          },
+          {
+            "date": "2026-09-25",
+            "child_code": "K01",
+            "segment_code": "LS-0006",
+            "event_id": 5,
+            "status": "tracking",
+            "reason": "TEST-OLD",
+            "current_condition": ""
+          }
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      },
+      "blank": {
+        "attendance": [
+          "sick",
+          "sick"
+        ],
+        "rows": [
+          {
+            "date": "2026-09-25",
+            "child_code": "K01",
+            "segment_code": "",
+            "event_id": 3,
+            "status": "tracking",
+            "reason": "TEST-OLD",
+            "current_condition": ""
+          }
+        ],
+        "pending": [
+          "K01",
+          "K02",
+          "K03"
+        ]
+      }
+    },
+    "printing": {
+      "single": {
+        "before": [
+          1,
+          "9月24日至9月25日",
+          2,
+          "unprinted"
+        ],
+        "after_edit": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "unprinted"
+        ],
+        "http": 200,
+        "final": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "printed"
+        ]
+      },
+      "batch": {
+        "before": [
+          1,
+          "9月24日至9月25日",
+          2,
+          "unprinted"
+        ],
+        "after_edit": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "unprinted"
+        ],
+        "http": 200,
+        "final": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "printed"
+        ]
+      },
+      "already_printed": {
+        "before": [
+          1,
+          "9月24日至9月25日",
+          2,
+          "unprinted"
+        ],
+        "after_edit": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "printed"
+        ],
+        "http": 200,
+        "final": [
+          1,
+          "9月24日至9月25日",
+          1,
+          "printed"
+        ]
+      },
+      "restored": {
+        "old_http": 200,
+        "queue": [
+          "LS-0004",
+          "LS-0001",
+          "LS-0002",
+          "LS-0005",
+          "LS-0003"
+        ],
+        "single_http": 400
+      },
+      "reset_without_replacement": [
+        500,
+        200
+      ]
+    },
+    "finance": {
+      "early": {
+        "before": 10526,
+        "http": 200,
+        "after": 20526,
+        "finalizable": true
+      },
+      "late": {
+        "before": 0,
+        "http": 200,
+        "after": 10000,
+        "finalizable": true
+      },
+      "november_before": [
+        "K03",
+        "K04"
+      ],
+      "november_after": [
+        "K03"
+      ],
+      "fee_before": {
+        "total": 10526,
+        "care": 28600,
+        "ledger": []
+      },
+      "fee_after": {
+        "total": 12631,
+        "care": 28600,
+        "ledger": [
+          [
+            "afterschool",
+            "K03",
+            3158,
+            3789
+          ]
+        ]
+      },
+      "care_before": {
+        "total": 10526,
+        "care": 28600,
+        "ledger": [
+          [
+            "meal",
+            "K03",
+            3000,
+            4000
+          ],
+          [
+            "meal",
+            "K04",
+            13000,
+            14000
+          ]
+        ]
+      },
+      "care_after": {
+        "total": 10526,
+        "care": 45760,
+        "ledger": [
+          [
+            "meal",
+            "K03",
+            3000,
+            4000
+          ],
+          [
+            "meal",
+            "K04",
+            13000,
+            14000
+          ]
+        ]
+      },
+      "attendance/confirm": [
+        [
+          200,
+          500
+        ],
+        [
+          500,
+          200
+        ],
+        [
+          500,
+          200
+        ]
+      ],
+      "demo/confirm-rest": [
+        [
+          500,
+          200
+        ],
+        [
+          500,
+          200
+        ],
+        [
+          500,
+          200
+        ]
+      ]
+    }
+  },
+  "print_calls": [
+    "Closed day",
+    "5 ['请假条尊敬的林老师：演示一班幼儿丙小朋友因身体不适，需请假0天（即9月25日）。恳请批准，谢谢！ 请假人：________2026年9月24日']",
+    "4 ['请假条尊敬的林老师：演示一班幼儿乙小朋友因身体不适，需请假0.5天（即9月25日（下午））。恳请批准，谢谢！ 请假人：________2026年9月24日']",
+    "Exit on 9/25",
+    "5 ['请假条尊敬的林老师：演示一班幼儿丙小朋友因身体不适，需请假0天（即9月25日）。恳请批准，谢谢！ 请假人：________2026年9月24日']",
+    "Merged half into full",
+    "4 ['请假条尊敬的林老师：演示一班幼儿乙小朋友因身体不适，需请假0.5天（即9月25日（下午））。恳请批准，谢谢！ 请假人：________2026年9月24日']"
+  ],
+  "schema": [
+    {
+      "case": "supported",
+      "entry": "cli",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": true,
+      "http": null,
+      "error": null
+    },
+    {
+      "case": "supported",
+      "entry": "prestart",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": true,
+      "http": null,
+      "error": null
+    },
+    {
+      "case": "supported",
+      "entry": "app",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": true,
+      "http": [
+        200,
+        200
+      ],
+      "error": null
+    },
+    {
+      "case": "extra_required",
+      "entry": "cli",
+      "exit": 1,
+      "version": [],
+      "unique": true,
+      "http": null,
+      "error": "RuntimeError: 数据库结构未识别且缺少有效 alembic_version，已安全停止迁移，未写入最新版本号"
+    },
+    {
+      "case": "extra_required",
+      "entry": "prestart",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": true,
+      "http": null,
+      "error": null
+    },
+    {
+      "case": "extra_required",
+      "entry": "app",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": true,
+      "http": [
+        200,
+        500
+      ],
+      "error": null
+    },
+    {
+      "case": "missing_unique",
+      "entry": "cli",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": false,
+      "http": null,
+      "error": null
+    },
+    {
+      "case": "missing_unique",
+      "entry": "prestart",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": false,
+      "http": null,
+      "error": null
+    },
+    {
+      "case": "missing_unique",
+      "entry": "app",
+      "exit": 0,
+      "version": [
+        [
+          "0008"
+        ]
+      ],
+      "unique": false,
+      "http": [
+        200,
+        200
+      ],
+      "error": null
+    }
+  ]
+}

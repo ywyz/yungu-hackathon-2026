@@ -1,0 +1,14 @@
+# Keep the R16 release files reproducible across Git checkout settings.
+youjian-mingtian/backend/** text=auto eol=lf
+youjian-mingtian/frontend/** text=auto eol=lf
+youjian-mingtian/fixtures/*.json text eol=lf
+youjian-mingtian/scripts/**/*.py text eol=lf
+youjian-mingtian/docs/*.md text eol=lf
+youjian-mingtian/README.md text eol=lf
+youjian-mingtian/requirements.txt text eol=lf
+docs/*.md text eol=lf
+docs/reaudit-round*/check.py text eol=lf
+docs/reaudit-round16/** text=auto eol=lf
+
+# Preserve the original Windows batch file encoding and CRLF bytes.
+youjian-mingtian/scripts/*.bat -text whitespace=cr-at-eol

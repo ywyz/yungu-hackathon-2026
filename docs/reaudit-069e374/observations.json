@@ -1,0 +1,313 @@
+{
+  "source": "069e37412215f3b0a017179250fe9d6313c83052",
+  "day": "2026-12-27",
+  "dataset": "youjian-mingtian/fixtures/demo.json",
+  "observed_api": {
+    "A0": {
+      "initial": {
+        "attendance": [
+          0,
+          1,
+          1,
+          2
+        ],
+        "draft": true,
+        "rows07": 3,
+        "count07": 16,
+        "meal_cents": 16000,
+        "care_K04_cents": 28600,
+        "afterschool_cents": 10526,
+        "notes": 5,
+        "sick_half_sessions": 3
+      },
+      "confirmed": {
+        "attendance": [
+          2,
+          1,
+          1,
+          0
+        ],
+        "draft": false,
+        "rows07": 3,
+        "count07": 16,
+        "meal_cents": 16000,
+        "care_K04_cents": 28600,
+        "afterschool_cents": 10526,
+        "notes": 5,
+        "sick_half_sessions": 3
+      },
+      "extend": {
+        "attendance": [
+          1,
+          1,
+          2,
+          0
+        ],
+        "draft": false,
+        "rows07": 3,
+        "count07": 17,
+        "meal_cents": 17000,
+        "care_K04_cents": 45760,
+        "afterschool_cents": 10526,
+        "notes": 5,
+        "sick_half_sessions": 3
+      },
+      "assess15": {
+        "attendance": [
+          1,
+          1,
+          2,
+          0
+        ],
+        "draft": false,
+        "rows07": 3,
+        "count07": 17,
+        "meal_cents": 17000,
+        "care_K04_cents": 45760,
+        "afterschool_cents": 11053,
+        "notes": 5,
+        "sick_half_sessions": 3
+      },
+      "diff_cents": [
+        527
+      ]
+    },
+    "F1": {
+      "over_limit_amount": null,
+      "K04_after_school_ledger_cents": [
+        [
+          7368,
+          10000
+        ],
+        [
+          0,
+          10000
+        ]
+      ]
+    },
+    "F2": {
+      "http": [
+        200,
+        200
+      ],
+      "finalizable": true,
+      "pending": false,
+      "total_cents": 0
+    },
+    "F4": {
+      "http": 200,
+      "K04_absence": 1,
+      "K04_refund_dates": [
+        [
+          "2026-09-24"
+        ]
+      ],
+      "K04_meal_cents": 1000,
+      "ledger_rows": 0
+    },
+    "F4_exit": {
+      "http": 200,
+      "K04_days": 14
+    },
+    "F4_exit_sick": {
+      "http": 200,
+      "in_attendance": false,
+      "in_report11": true
+    },
+    "F8": {
+      "http": 200,
+      "meal_total_cents": 16
+    },
+    "S3": {
+      "day_confirmed": true,
+      "sick": 1,
+      "rows11": 0
+    },
+    "S2": {
+      "http": 200,
+      "rows_before_return": 1,
+      "rows_after_return": [
+        [
+          "K02",
+          false,
+          true
+        ],
+        [
+          "K03",
+          false,
+          false
+        ]
+      ]
+    },
+    "U2": {
+      "sickness": 200,
+      "reports/11": 400
+    },
+    "P3_calendar": {
+      "http": 200,
+      "days": [
+        "14",
+        "13"
+      ],
+      "versions": [
+        1,
+        1
+      ],
+      "status": "printed"
+    },
+    "P3_half": {
+      "http": 200,
+      "teacher_changed": false,
+      "versions": [
+        1,
+        1
+      ]
+    },
+    "P4_single": {
+      "same_id": true,
+      "http": 200,
+      "new_status": "printed"
+    },
+    "P1_revoked": {
+      "http": 200,
+      "active": false,
+      "status": "printed"
+    },
+    "P2_parallel": {
+      "http_and_applied": [
+        [
+          200,
+          1
+        ],
+        [
+          200,
+          1
+        ]
+      ],
+      "print_records": 2
+    },
+    "D1_storage": {
+      "http": 200,
+      "main_draft_before": false,
+      "main_draft_after": true
+    },
+    "D1_initial": [
+      [
+        500,
+        200
+      ],
+      [
+        500,
+        200
+      ],
+      [
+        200,
+        500
+      ],
+      [
+        200,
+        500
+      ]
+    ]
+  },
+  "chrome": {
+    "refund": {
+      "selection": "2026-09",
+      "shows_21_workdays": true,
+      "shows_unassessed": true,
+      "post": {
+        "child_id": 4,
+        "month": "2026-09",
+        "count": 0,
+        "zero_confirmed": false,
+        "note": ""
+      },
+      "K04_count_after": 0,
+      "K04_cents_after": 0
+    },
+    "single": {
+      "submitted_version_and_http": [
+        [
+          1,
+          400
+        ],
+        [
+          2,
+          200
+        ]
+      ],
+      "dialog_after_first": "确认打印\n确认的纸面版本\nv1\n打印页数\n打印结果\n打印成功\n部分失败（需补打）\n取消\n确认",
+      "v2_status_after_second": "printed"
+    },
+    "batch": {
+      "server_pages": [
+        [
+          "LS-0006",
+          "LS-0004",
+          "LS-0001"
+        ],
+        [
+          "LS-0002",
+          "LS-0005",
+          "LS-0003"
+        ]
+      ],
+      "rendered_pages_at_print_call": [
+        [
+          "LS-0004",
+          "LS-0001",
+          "LS-0002"
+        ],
+        [
+          "LS-0005",
+          "LS-0003"
+        ]
+      ],
+      "remaining_queue_after_page_one": [
+        "LS-0002",
+        "LS-0005",
+        "LS-0003"
+      ]
+    },
+    "empty_month": {
+      "url": "#/print/notes?month=2026-10",
+      "rendered_notes": 5,
+      "body_class": "yjm-print-standalone",
+      "hidden_message": "2026-10 暂无请假条，无需打印"
+    }
+  },
+  "simulated_responses": {
+    "U2": {
+      "while_pending": [
+        "2026-09-23"
+      ],
+      "range": null,
+      "after_clear_and_reply": [
+        "2026-09-25"
+      ]
+    },
+    "U1": {
+      "latest_fee": 11,
+      "after_late_first_september": 10,
+      "save_allowed_on_calendar_error": true
+    },
+    "D1": {
+      "url": "/api/demo/reset",
+      "has_visitor_header": false
+    }
+  },
+  "legacy": {
+    "source": "0f63359",
+    "from": "0005",
+    "to": "0007",
+    "without_migration": "no such column: classrooms.demo_epoch",
+    "original_tables": 14,
+    "original_rows": 212,
+    "all_original_columns_and_values_preserved": true,
+    "foreign_key_check": [],
+    "after_http": {
+      "meta": 200,
+      "refunds": 200
+    }
+  }
+}

@@ -1,19 +1,29 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.classroom.db import Base
+
+
+def new_segment_uid() -> str:
+    return str(uuid.uuid4())
 
 
 class LeaveSegment(Base):
     """一段连续请假。休息日不中断连续段；跨月仍属同一段。"""
 
     __tablename__ = "leave_segments"
+    __table_args__ = (
+        Index("uq_leave_segments_segment_uid", "segment_uid", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # 不可复用的段实例身份：演示重置/段重建后即便数字 id 与编号复用也不会混淆
+    segment_uid: Mapped[str | None] = mapped_column(String(36), nullable=True, default=new_segment_uid)
     code: Mapped[str] = mapped_column(String(20), unique=True)
     child_id: Mapped[int] = mapped_column(ForeignKey("children.id"))
     # sick 病假 / personal 事假 / other 其他缺勤
@@ -74,3 +84,21 @@ class PrintBatch(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     confirm_token: Mapped[str] = mapped_column(String(64), default="")
     demo_epoch: Mapped[int] = mapped_column(default=1)
+
+
+class PrintBatchPageConfirmation(Base):
+    """批次页确认的原子认领记录：数据库唯一约束保证同批同页同结果不重复应用。"""
+
+    __tablename__ = "print_batch_page_confirmations"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "page", "result", name="uq_print_batch_page_result"),
+        Index("ix_print_batch_page_confirmations_batch", "batch_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("print_batches.id"), nullable=False)
+    page: Mapped[int] = mapped_column(nullable=False)
+    # success 成功 / failed 部分失败；同一页成功后不再接受新结果，失败允许后续确认成功
+    result: Mapped[str] = mapped_column(String(20), nullable=False)
+    operator: Mapped[str] = mapped_column(String(50), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)

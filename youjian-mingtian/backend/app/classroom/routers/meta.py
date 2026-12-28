@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.db import get_db
+from app.classroom.db import get_db, get_write_db
+from app.classroom.models import AttendanceRecord, Child, DayConfirmation, SicknessFollowup
 from app.classroom.rules import calendar_rules as cal
 from app.classroom.schemas.requests import ChildIn
-from app.classroom.services import attendance_service, overview_service
+from app.classroom.services import attendance_service, leave_service, overview_service, refund_service
 from app.classroom.services.errors import BizError
 
 router = APIRouter(tags=["meta"])
@@ -72,7 +74,7 @@ def children(db: Session = Depends(get_db)):
 
 def _parse_child_dates(payload: ChildIn, existing: Child | None) -> tuple:
     """入园与离园/转班日期解析与一致性校验。"""
-    enroll = cal.parse_date(payload.enroll_date) if payload.enroll_date else None
+    enroll = cal.safe_parse_date(payload.enroll_date, "入园日期") if payload.enroll_date else None
     if payload.exit_date:
         exit_d = cal.safe_parse_date(payload.exit_date, "离园/转班生效日期")
         if enroll and exit_d < enroll:
@@ -84,38 +86,80 @@ def _parse_child_dates(payload: ChildIn, existing: Child | None) -> tuple:
     return enroll, exit_d
 
 
-def _check_exit_date_conflicts(db: Session, child: Child, exit_d, old_exit) -> None:
-    """追溯设置离园/转班生效日期：生效日之后的历史记录属于班籍冲突。
+def _fmt_dates(dates: list) -> str:
+    ordered = sorted(set(dates))
+    if len(ordered) <= 40:
+        return "、".join(cal.fmt_date(d) for d in ordered)
+    head = "、".join(cal.fmt_date(d) for d in ordered[:35])
+    return f"{head} 等共 {len(ordered)} 天（最晚 {cal.fmt_date(ordered[-1])}）"
 
-    明确列出冲突日期并阻止直接保存（不静默删历史）；
-    生效日当日及之前的既有记录保留为历史。
+
+def _check_roster_date_conflicts(db: Session, child: Child, enroll, exit_d,
+                                 old_enroll, old_exit) -> None:
+    """追溯修改入园/离园日期：被新班籍区间排除的既有考勤、请假、病缺必须阻止。
+
+    - 离园/转班生效日当天及之后均不属于原班有效班籍：已确认考勤在生效日当天即冲突；
+      未确认日上的计划请假/例外仅延伸至生效日之后时冲突（生效日当天的草稿记录由下游按有效班籍排除，不删历史）；
+    - 推迟入园日期时，原入园日至新入园日之间的既有记录不能静默排除；
+      提前入园日期时，新入园日之前的既有记录同样属于冲突；
+    - 生效日期未变化的旧库冲突允许继续保存其他字段（保留既有行为）。
     """
-    from sqlalchemy import select as _select
+    if exit_d is not None and exit_d < (enroll or exit_d):
+        raise BizError("离园/转班生效日期不能早于入园日期")
 
-    from app.classroom.models import AttendanceRecord
-    if exit_d is None:
+    pre_enroll_check = enroll is not None and enroll != old_enroll
+    exit_check = exit_d is not None and exit_d != old_exit
+    if not pre_enroll_check and not exit_check:
         return
-    if old_exit is not None and old_exit == exit_d:
-        return  # 生效日期未变更
-    rec_dates = sorted({
-        r.date for r in db.scalars(
-            _select(AttendanceRecord)
-            .where(AttendanceRecord.child_id == child.id, AttendanceRecord.date > exit_d)
-        )
-    })
-    seg_over = [s for s in repo.leaves.active_segments(db, child.id) if s.end_date > exit_d]
-    if not rec_dates and not seg_over:
+
+    def before_new_enroll(d) -> bool:
+        if not pre_enroll_check or d >= enroll:
+            return False
+        # 推迟入园只拦截本次新排除的日期；提前入园拦截所有仍早于入园日的记录
+        return d >= old_enroll if (old_enroll is not None and enroll > old_enroll) else True
+
+    confirmed_dates = {dc.date for dc in db.scalars(select(DayConfirmation))} if exit_check else set()
+
+    def attendance_outside(d) -> bool:
+        return before_new_enroll(d) or (exit_check and d >= exit_d and d in confirmed_dates)
+
+    def segment_outside(d) -> bool:
+        # 假段延伸至生效日之后（> exit_d）属于明确冲突；生效日当天的未确认计划段按班籍排除
+        return before_new_enroll(d) or (exit_check and d > exit_d)
+
+    workdays = repo.basic.all_workdays(db)
+    rec_dates = [r.date for r in db.scalars(
+        select(AttendanceRecord).where(AttendanceRecord.child_id == child.id)
+    ) if attendance_outside(r.date)]
+    seg_dates: list = []
+    seg_codes: set[str] = set()
+    for s in repo.leaves.active_segments(db, child.id):
+        days = (cal.working_days_in_range(workdays, s.start_date, s.end_date)
+                if s.scope == "full" else [s.start_date])
+        hit = [d for d in days if segment_outside(d)]
+        if hit:
+            seg_dates.extend(hit)
+            seg_codes.add(s.code)
+    fu_dates = [f.date for f in db.scalars(
+        select(SicknessFollowup).where(SicknessFollowup.child_id == child.id)
+    ) if attendance_outside(f.date)]
+
+    if not (rec_dates or seg_dates or fu_dates):
         return
     parts = []
     if rec_dates:
-        shown = "、".join(cal.fmt_date(d) for d in rec_dates[:5])
-        more = f" 等 {len(rec_dates)} 天" if len(rec_dates) > 5 else ""
-        parts.append(f"生效日期之后已有考勤记录：{shown}{more}")
-    if seg_over:
-        segs = "、".join(f"{s.code}（至 {cal.fmt_date(s.end_date)}）" for s in seg_over[:5])
-        parts.append(f"生效日期之后仍有请假段：{segs}")
+        parts.append(f"新班籍区间之外已有考勤记录日期：{_fmt_dates(rec_dates)}")
+    if fu_dates:
+        parts.append(f"病缺登记日期：{_fmt_dates(fu_dates)}")
+    if seg_codes:
+        parts.append(f"涉及请假段：{'、'.join(sorted(seg_codes))}（冲突日期 {_fmt_dates(seg_dates)}）")
+    reasons = []
+    if pre_enroll_check:
+        reasons.append(f"入园日期 {cal.fmt_date(enroll)}")
+    if exit_check:
+        reasons.append(f"离园/转班生效日期 {cal.fmt_date(exit_d)}")
     raise BizError(
-        f"离园/转班生效日期 {cal.fmt_date(exit_d)} 与历史记录冲突，不能直接保存："
+        f"{'、'.join(reasons)} 与历史记录冲突，不能直接保存："
         + "；".join(parts)
         + "。请先更正或撤销冲突日期的记录；历史不会被静默删除"
     )
@@ -134,7 +178,7 @@ def create_child(payload: ChildIn, db: Session = Depends(get_db)):
     enroll, exit_d = _parse_child_dates(payload, None)
     child = Child(
         code=code, name=payload.name, gender=payload.gender,
-        birth_date=cal.parse_date(payload.birth_date) if payload.birth_date else None,
+        birth_date=cal.safe_parse_date(payload.birth_date, "出生日期") if payload.birth_date else None,
         classroom_id=classroom.id if classroom else 1,
         enroll_date=enroll, exit_date=exit_d,
         status=payload.status, guardian_name=payload.guardian_name,
@@ -150,22 +194,48 @@ def create_child(payload: ChildIn, db: Session = Depends(get_db)):
 
 
 @router.put("/children/{child_id}")
-def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db)):
+def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_write_db)):
     child = repo.basic.get_child(db, child_id)
     if child is None:
         raise BizError("幼儿不存在")
     if payload.code and payload.code != child.code:
         if repo.basic.get_child_by_code(db, payload.code):
             raise BizError(f"幼儿编号 {payload.code} 已存在")
-        child.code = payload.code
+    old_enroll = child.enroll_date
     old_exit = child.exit_date
     old_name = child.name
+    old_status = child.status
     enroll, exit_d = _parse_child_dates(payload, child)
     # 班籍与历史冲突：明确列日期并阻止直接保存（在写入前校验，失败不落库）
-    _check_exit_date_conflicts(db, child, exit_d, old_exit)
+    _check_roster_date_conflicts(db, child, enroll, exit_d, old_enroll, old_exit)
+    roster_changed = (enroll != old_enroll or exit_d != old_exit or payload.status != old_status)
+    # 追溯修改班籍若使已有有效晚托核定所在月份失去有效班籍交集：沿用冲突拦截机制，保护账表与流水一致
+    if roster_changed and child.afterschool_enrolled:
+        for m in [c.month for c in repo.finance.month_configs(db)]:
+            a_exist = repo.finance.get_assessment(db, child.id, m)
+            if refund_service.has_effective_assessment(a_exist) and not refund_service.afterschool_month_eligible(
+                db, child, m, enroll_date=enroll, exit_date=exit_d, status=payload.status
+            ):
+                raise BizError(
+                    f"班籍生效日期/状态调整会使 {m} 已核定的晚托记录脱离有效班籍区间，与已有财务核定冲突，不能直接保存；"
+                    "请先更正或撤销该月晚托核定后再调整班籍（历史核定与流水不会被删除）"
+                )
+    afterschool_flags_changed = (
+        payload.afterschool_enrolled != child.afterschool_enrolled
+        or payload.afterschool_paid != child.afterschool_paid
+    )
+    months = [c.month for c in repo.finance.month_configs(db)] if (roster_changed or afterschool_flags_changed) else []
+    before_amounts = {m: refund_service.child_amounts(db, m) for m in months}
+    # 变更前逐段捕获纸面指纹（覆盖姓名与班籍变化引起的有效区间/天数变化）
+    paper_before = {}
+    for s in repo.leaves.active_segments(db, child.id):
+        key = s.segment_uid or str(s.id)
+        paper_before[key] = leave_service._paper_fingerprint(leave_service._paper_payload(db, s))
+    if payload.code and payload.code != child.code:
+        child.code = payload.code
     child.name = payload.name
     child.gender = payload.gender
-    child.birth_date = cal.parse_date(payload.birth_date) if payload.birth_date else None
+    child.birth_date = cal.safe_parse_date(payload.birth_date, "出生日期") if payload.birth_date else None
     child.enroll_date, child.exit_date = enroll, exit_d
     child.status = payload.status
     child.guardian_name = payload.guardian_name
@@ -179,11 +249,30 @@ def update_child(child_id: int, payload: ChildIn, db: Session = Depends(get_db))
     child.refund_account_verified = payload.refund_account_verified
     child.note = payload.note
     db.flush()
-    # 姓名是请假条纸面内容：变化即升版（新版本待打）；重复保存同名不升版（P3）
-    if child.name != old_name:
-        from app.classroom.services import leave_service
+    # 合法班籍或晚托报名/缴费状态变更若改变退费金额，逐月记录真实前后差额（不删除或清空旧流水）
+    diff_reason = ("班籍变更" if roster_changed and not afterschool_flags_changed
+                   else "晚托报名/缴费状态变更" if afterschool_flags_changed and not roster_changed
+                   else "班籍及晚托状态变更")
+    for m in months:
+        after = refund_service.child_amounts(db, m)
+        refund_service.log_refund_diffs(
+            db, m, before_amounts[m], after, diff_reason,
+            f"{child.code} 班籍/晚托缴费状态调整", _teacher(db) or "班主任",
+        )
+    # 纸面指纹（含姓名、有效区间与天数）仅真实变化才升版一次；已印内容变化自动转 reprint_needed
+    changed_segs = []
+    for s in repo.leaves.active_segments(db, child.id):
+        key = s.segment_uid or str(s.id)
+        if key in paper_before and leave_service._paper_fingerprint(leave_service._paper_payload(db, s)) != paper_before[key]:
+            changed_segs.append(s)
+    if changed_segs:
+        parts = []
+        if child.name != old_name:
+            parts.append(f"名册修改姓名：{old_name} → {child.name}")
+        if roster_changed:
+            parts.append("班籍生效日期/在园状态调整")
         leave_service.bump_paper_versions(
-            db, repo.leaves.active_segments(db, child.id),
-            _teacher(db) or payload.guardian_name, f"名册修改姓名：{old_name} → {child.name}",
+            db, changed_segs, _teacher(db) or payload.guardian_name,
+            "；".join(parts) or "名册纸面内容变更",
         )
     return {"ok": True}

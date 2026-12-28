@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from datetime import date
+import json
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.classroom import repositories as repo
-from app.classroom.models import RefundAdjustment
+from app.classroom.models import AuditLog, RefundAdjustment
 from app.classroom.rules import refund_rules
 from app.classroom.rules.calendar_rules import (
     fmt_date,
@@ -25,6 +27,68 @@ def _label(value: str, mapping: dict, default: str = "") -> str:
 def _month_tuple(month: str) -> tuple[int, int]:
     y, m = month.split("-")
     return int(y), int(m)
+
+
+def assessment_status_count(a) -> tuple[str, int | None]:
+    """统一晚托核定有效状态：旧版遗留 count=0 且 zero_confirmed=False 视为未核定（不改原行）。"""
+    if a is None:
+        return "paid_unassessed", None
+    if a.zero_confirmed:
+        return "zero_confirmed", 0
+    if a.count is not None and int(a.count) > 0:
+        return "assessed", int(a.count)
+    return "paid_unassessed", None
+
+
+def has_effective_assessment(a) -> bool:
+    status, _ = assessment_status_count(a)
+    return status in ("assessed", "zero_confirmed")
+
+
+_UNSET = object()
+
+
+def afterschool_month_eligible(db: Session, child, month: str,
+                               enroll_date=_UNSET, exit_date=_UNSET, status=_UNSET) -> bool:
+    """幼儿在结算月份是否存在非空有效班籍交集（按生效日期，不做月中折算、不用核定反证资格）：
+
+    - 未入园月份整月排除；本月 1 日或之前已离园/转班生效整月排除；
+    - 入园与离园同日导致有效区间 [max(月初,入园), min(次月初,离园)) 为空 → 无交集，不属于；
+    - 月中入园或月中离园：当月存在非空班籍区间即属当月（不制定折算规则）；
+    - 已离园/转班但缺生效日期：只有当月已有真实考勤记录可作为归属依据时才视为有依据。
+    """
+    y, m = _month_tuple(month)
+    start = date(y, m, 1)
+    end = date(y + (m == 12), (m % 12) + 1, 1)
+    enroll = child.enroll_date if enroll_date is _UNSET else enroll_date
+    ex = child.exit_date if exit_date is _UNSET else exit_date
+    st = child.status if status is _UNSET else status
+    if enroll and enroll >= end:
+        return False
+    if st != "active":
+        if ex:
+            left_bound = max(start, enroll) if enroll else start
+            right_bound = min(end, ex)
+            return left_bound < right_bound
+        # 缺生效日期：必须有当月既有考勤事实作为归属依据（晚托核定行不计入此依据）
+        return any(repo.basic.record_for(db, child.id, d) is not None
+                   for d in repo.basic.month_workdays(db, y, m))
+    return True
+
+
+def afterschool_participants(db: Session, month: str) -> list:
+    """当月晚托退费清单参与名单：已报名且已缴费、当月有效班籍，且当月或班籍历史可归属的幼儿。"""
+    y, m = _month_tuple(month)
+    children_all = repo.basic.list_children(db, active_only=False)
+    month_data_ids = {r.child_id for r in repo.basic.records_for_month(db, y, m)} | {
+        a.child_id for a in repo.finance.assessments_for(db, month)
+    }
+    return [
+        c for c in children_all
+        if (c.status == "active" or c.id in month_data_ids or c.exit_date is not None)
+        and c.afterschool_enrolled and c.afterschool_paid
+        and afterschool_month_eligible(db, c, month)
+    ]
 
 
 def compute(db: Session, month: str) -> dict[str, Any]:
@@ -69,8 +133,8 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             continue
         seg_child = child_by_id[s.child_id]
         seg_days = working_days_in_range(global_workdays, s.start_date, s.end_date)
-        r_days = [d for d in refundable_days(seg_days, (y, m))
-                  if repo.basic.child_valid_on(db, seg_child, d)]
+        valid_seg_days = [d for d in seg_days if repo.basic.child_valid_on(db, seg_child, d)]
+        r_days = refundable_days(valid_seg_days, (y, m))
         if not r_days:
             continue
         child = seg_child
@@ -157,16 +221,9 @@ def compute(db: Session, month: str) -> dict[str, Any]:
     # 09 清单仅列符合条件者（已报名且已缴费），核验使用各自的中行核验状态
     account_labels = {"verified": "已核验", "pending": "待核", "unverified": "未核验"}
     afterschool_rows = []
-    for c in children:
+    for c in afterschool_participants(db, month):
         a = assessments.get(c.id)
-        if not (c.afterschool_enrolled and c.afterschool_paid):
-            continue
-        if a is None:
-            status, count = "paid_unassessed", None
-        elif a.zero_confirmed:
-            status, count = "zero_confirmed", 0
-        else:
-            status, count = "assessed", a.count
+        status, count = assessment_status_count(a)
         amount = (
             refund_rules.afterschool_refund_cents(cfg.afterschool_fee_cents, count, cfg.workdays)
             if count is not None else None
@@ -195,6 +252,20 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             },
         })
     afterschool_total = sum(r["amount_cents"] for r in afterschool_rows if r["amount_cents"] is not None)
+    # 账表一致性兜底：存在有效核定但当前结算月份已无有效班籍交集（如直接落库的历史异常）→ 禁止定案、保留历史不删不改
+    stranded_roster_assessment = any(
+        has_effective_assessment(a)
+        and child_by_id.get(cid) is not None
+        and not afterschool_month_eligible(db, child_by_id[cid], month)
+        for cid, a in assessments.items()
+    )
+    # 已有有效核定因报名/缴费开关退出当前 09 清单（暂不计入）：核定尚未核清，必须待核且禁止定案
+    flag_exited_assessment = any(
+        has_effective_assessment(a)
+        and child_by_id.get(cid) is not None
+        and (not child_by_id[cid].afterschool_enrolled or not child_by_id[cid].afterschool_paid)
+        for cid, a in assessments.items()
+    )
     # 金额未知：未核定（含已缴费未核定）或超次 → 合计待核
     amount_unknown = any(r["amount_cents"] is None for r in afterschool_rows)
     # 收款资料待核：金额保留，但阻止完整出表
@@ -277,11 +348,13 @@ def compute(db: Session, month: str) -> dict[str, Any]:
             # 工作日为 0、园历与配置不符、核定次数超次或次数未核（金额未知）→ 不出确定总额
             "total_pending": bool(
                 cfg.workdays <= 0 or calendar_mismatch or amount_unknown or assessment_conflicts
+                or stranded_roster_assessment or flag_exited_assessment
             ),
             "amount_unknown": amount_unknown,
             "account_pending": account_pending,
             "finalizable": not (account_pending or cfg.workdays <= 0 or calendar_mismatch
-                                 or amount_unknown or assessment_conflicts),
+                                 or amount_unknown or assessment_conflicts or stranded_roster_assessment
+                                 or flag_exited_assessment),
             "assessment_conflicts": assessment_conflicts,
         },
         "adjustments": adjustment_rows,
@@ -301,25 +374,116 @@ RULE_BASIS = {
 }
 
 
+_BASELINE_ENTITY = "refund_baseline"
+_CATEGORIES = ("meal", "care", "afterschool")
+
+
+def _load_baseline_snapshot(db: Session, month: str) -> dict[int, dict[str, int]]:
+    """从既有 audit_logs 表读取最近一份「最近明确有效金额」快照（无需新增列或迁移）。"""
+    row = db.scalar(
+        select(AuditLog)
+        .where(AuditLog.entity == _BASELINE_ENTITY, AuditLog.entity_id == month)
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    if row is None:
+        return {}
+    try:
+        raw = json.loads(row.after_json or "{}")
+    except (TypeError, ValueError):
+        return {}
+    snapshot: dict[int, dict[str, int]] = {}
+    if isinstance(raw, dict):
+        for key, vals in raw.items():
+            try:
+                cid = int(key)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(vals, dict):
+                snapshot[cid] = {
+                    c: int(v) for c, v in vals.items()
+                    if c in _CATEGORIES and isinstance(v, int) and not isinstance(v, bool)
+                }
+    return snapshot
+
+
 def log_refund_diffs(db: Session, month: str, before: dict, after: dict,
-                     reason: str, detail: str = "", operator: str = "") -> None:
-    """记录退费更正流水：调整前后金额、差额、原因、操作者与规则依据（已办理退费不被覆盖）。"""
+                     reason: str, detail: str = "", operator: str = "",
+                     initial_zero_keys: set[tuple[int, str]] | None = None) -> None:
+    """记录退费更正流水：调整前后金额、差额、原因、操作者与规则依据（已办理退费不被覆盖）。
+
+    None 表示未核定/暂不可算（金额未知），不是 0 元：
+    - 本次调整前即可算（before 非空）时，直接以 before 为比较基数；
+    - 此前已处待核（before 为 None）时，优先取最近有效金额基准快照或历史流水最后的 after_cents；
+    - 仅明确属于首次有效核定（initial_zero_keys）且无任何历史基准时才以 0 为初始基数；
+    - 旧库从待核恢复且确无历史基准时，不臆造 0 元差额，保存恢复后的有效金额作为后续比较基准；
+    - 明确的 0 元也是有效金额，进入待核再恢复为 0 不产生虚假差额。
+    比较基准快照与更正流水同事务写入 audit_logs / refund_adjustments。
+    """
     cfg = repo.finance.month_config(db, month)
     rule_version = f"（规则版本 {cfg.rule_version}）" if cfg else ""
+    stored_snapshot = _load_baseline_snapshot(db, month)
+    known: dict[int, dict[str, int]] = {cid: dict(v) for cid, v in stored_snapshot.items()}
+    legacy_after: dict[tuple[int, str], int | None] = {}
+
+    def _last_logged_after(child_id: int, cat: str) -> int | None:
+        key = (child_id, cat)
+        if key not in legacy_after:
+            legacy_after[key] = db.scalar(
+                select(RefundAdjustment.after_cents)
+                .where(RefundAdjustment.month == month,
+                       RefundAdjustment.child_id == child_id,
+                       RefundAdjustment.category == cat)
+                .order_by(RefundAdjustment.id.desc())
+                .limit(1)
+            )
+        return legacy_after[key]
+
     for child_id, after_vals in after.items():
         before_vals = before.get(child_id, {})
-        for cat in ("meal", "care", "afterschool"):
+        known_child = known.setdefault(child_id, {})
+        for cat in _CATEGORIES:
             a = after_vals.get(cat)
+            b_now = before_vals.get(cat)
             if a is None:
+                # 进入或维持待核：保留此前有效金额（若有），不写 0 差额流水
+                if b_now is not None:
+                    known_child[cat] = int(b_now)
                 continue
-            b = before_vals.get(cat) or 0
-            if a != b:
+            a_int = int(a)
+            if b_now is not None:
+                b = int(b_now)
+            elif cat in known_child:
+                b = known_child[cat]
+            else:
+                last_logged = _last_logged_after(child_id, cat)
+                if last_logged is not None:
+                    b = int(last_logged)
+                elif (child_id, cat) in (initial_zero_keys or set()):
+                    b = 0
+                else:
+                    # 缺少可信历史基准的旧库待核恢复：不假造 0→a 差额，以恢复值建立后续基准
+                    known_child[cat] = a_int
+                    continue
+            if a_int != b:
                 db.add(RefundAdjustment(
                     category=cat, child_id=child_id, month=month,
-                    before_cents=int(b), after_cents=int(a),
+                    before_cents=int(b), after_cents=a_int,
                     reason=reason, detail=detail, operator=operator,
                     rule_basis=f"{RULE_BASIS.get(cat, cat)}{rule_version}",
                 ))
+            known_child[cat] = a_int
+
+    cleaned = {str(cid): vals for cid, vals in known.items() if vals}
+    normalized_stored = {str(cid): vals for cid, vals in stored_snapshot.items() if vals}
+    if cleaned and cleaned != normalized_stored:
+        db.add(AuditLog(
+            entity=_BASELINE_ENTITY, entity_id=month,
+            action="退费最近有效金额基准", before_json="",
+            after_json=json.dumps(cleaned, ensure_ascii=False, sort_keys=True),
+            operator=operator or "系统",
+        ))
+    db.flush()
 
 
 def months_with_data(db: Session) -> list[str]:

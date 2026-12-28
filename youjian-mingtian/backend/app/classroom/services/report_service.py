@@ -50,16 +50,20 @@ def report_01_to_05(db: Session, code: str, month: str | None = None) -> dict:
             })
         elif code == "04":
             a = assessments.get(c.id)
-            if not c.afterschool_enrolled:
+            if month and not refund_service.afterschool_month_eligible(db, c, month):
+                assess_label, assess_count = "当月无有效班籍", None
+            elif not c.afterschool_enrolled:
                 assess_label, assess_count = "未参加晚托", None
             elif not c.afterschool_paid:
                 assess_label, assess_count = "已报名未缴费", None
-            elif a is None:
-                assess_label, assess_count = "已缴费未核定", None
-            elif a.zero_confirmed:
-                assess_label, assess_count = "已确认零次", 0
             else:
-                assess_label, assess_count = f"已核定 {a.count} 次", a.count
+                st, cnt = refund_service.assessment_status_count(a)
+                if st == "zero_confirmed":
+                    assess_label, assess_count = "已确认零次", 0
+                elif st == "assessed":
+                    assess_label, assess_count = f"已核定 {cnt} 次", cnt
+                else:
+                    assess_label, assess_count = "已缴费未核定", None
             rows.append({
                 "child_code": c.code, "child_name": c.name,
                 "enrolled_label": "已报名" if c.afterschool_enrolled else "未报名",
@@ -127,9 +131,9 @@ def report_07(db: Session, month: str) -> dict:
             continue
         seg_days = cal.working_days_in_range(workdays, s.start_date, s.end_date)
         child = child_by_id[s.child_id]
-        # 发生日不在有效班籍内（离园/转班生效日后）的日期不作为有效计退日
-        r_days = [d for d in cal.refundable_days(seg_days, (y, m))
-                  if repo.basic.child_valid_on(db, child, d)]
+        # 先取整段内发生日有效班籍工作日，再扣除首个有效整天，最后按月份归属统计
+        valid_days = [d for d in seg_days if repo.basic.child_valid_on(db, child, d)]
+        r_days = cal.refundable_days(valid_days, (y, m))
         if not r_days:
             continue
         rows.append({
@@ -205,14 +209,15 @@ def report_11(db: Session, month: str | None = None,
         fd = date(y, m, 1)
         td = date(y + (m == 12), (m % 12) + 1, 1) - __import__("datetime").timedelta(days=1)
     data = sickness_service.list_view(db, fd, td)
-    # 11 号表不列已更正（改为事假等）的行：保留在病缺模块中可回看
-    rows = [r for r in data["rows"] if r["status"] != "corrected"]
+    # 11 号表只列发生日有效班籍内且当日为园历工作日的实际病缺行；已更正、休园、班籍外或已无病缺不列入
+    rows = [r for r in data["rows"]
+            if r.get("in_formal_report", r["status"] != "corrected")]
     return {"code": "11", "from": cal.fmt_date(fd), "to": cal.fmt_date(td),
             "rows": rows, "stats": data["stats"]}
 
 
 def build_report(db: Session, code: str, month: str,
-                 from_d: str | None = None, to_d: str | None = None) -> dict:
+                 from_d: date | None = None, to_d: date | None = None) -> dict:
     if code in ("01", "02", "03", "04", "05"):
         return report_01_to_05(db, code, month)
     if code == "06":
